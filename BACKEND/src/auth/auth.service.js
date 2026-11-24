@@ -978,7 +978,7 @@ const forgotPassword =
 
    const message =
   [
-    "Nuvanata Password Reset",
+    "SE-ERP Password Reset",
     "",
     `Your verification code is: ${otp}`,
     "",

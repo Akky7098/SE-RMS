@@ -1,3 +1,4 @@
+const { startAttendanceProcessingScheduler, stopAttendanceProcessingScheduler } = require("./attendance/attendanceProcessing.scheduler");
 const mongoose =
   require(
     "mongoose"
@@ -102,6 +103,7 @@ const startServer =
       ===================================================== */
 
       await ensureDefaultAccessProfiles();
+      startAttendanceProcessingScheduler();
 
       /* =====================================================
          HTTP SERVER
@@ -138,7 +140,7 @@ const startServer =
       );
 
       console.log(
-        "NUVANATA API STARTED"
+        "SE-ERP API STARTED"
       );
 
       console.log(
@@ -219,6 +221,8 @@ const gracefulShutdown =
 
     isShuttingDown =
       true;
+
+    stopAttendanceProcessingScheduler();
 
     console.log(
       `[Shutdown] ${signal} received`

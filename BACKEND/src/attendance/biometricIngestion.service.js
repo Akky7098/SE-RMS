@@ -280,6 +280,21 @@ const buildExternalEventKey =
    Device users may exist before they are mapped to SE-RMS.
 ========================================================= */
 
+// Explicit mappings are scoped to one physical device. Never infer identity from a name.
+const findEmployeeForDevice = async (device, code) => {
+  const mapping = await BiometricMachineUser.findOne({
+    attendanceDeviceId: device._id,
+    provider: device.provider,
+    biometricCode: normalizeBiometricCode(code),
+    employeeId: { $ne: null },
+    mapped: true,
+  }).lean();
+  if (mapping) {
+    return Employee.findOne({ _id: mapping.employeeId, status: { $ne: "EXITED" } }).lean();
+  }
+  return findEmployeeByBiometricCode(code);
+};
+
 const upsertMachineUser =
   async ({
     device,
@@ -308,9 +323,7 @@ const upsertMachineUser =
     }
 
     const employee =
-      await findEmployeeByBiometricCode(
-        code
-      );
+      await findEmployeeForDevice(device, code);
 
     const now =
       new Date();
@@ -333,10 +346,8 @@ const upsertMachineUser =
           machineUserId
         ),
 
-      machineEmployeeName:
-        normalizeText(
-          employeeName
-        ),
+      // Punch messages often omit names; retain the enrollment directory name.
+      ...(normalizeText(employeeName) ? { machineEmployeeName: normalizeText(employeeName) } : {}),
 
       employeeId:
         employee?._id ||
@@ -486,9 +497,7 @@ const ingestRawPunch =
      * => automatically maps to that employee.
      */
     const employee =
-      await findEmployeeByBiometricCode(
-        code
-      );
+      await findEmployeeForDevice(device, code);
 
     const externalEventKey =
       buildExternalEventKey({
@@ -1079,6 +1088,7 @@ module.exports = {
   normalizeBiometricCode,
 
   findEmployeeByBiometricCode,
+  findEmployeeForDevice,
 
   upsertMachineUser,
 

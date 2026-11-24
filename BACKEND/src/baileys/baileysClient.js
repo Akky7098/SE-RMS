@@ -556,10 +556,10 @@ const acquireOwnership =
 
     startOwnerHeartbeat();
 
-    console.log(
-      "BAILEYS OWNERSHIP ACQUIRED =>",
-      process.pid
-    );
+    // console.log(
+    //   "BAILEYS OWNERSHIP ACQUIRED =>",
+    //   process.pid
+    // );
 
     return true;
   };
@@ -2430,25 +2430,25 @@ const initBaileysClient =
     await newSock
       .groupFetchAllParticipating();
 
-  console.log(
-    "\n========== WHATSAPP GROUPS =========="
-  );
+  // console.log(
+  //   "\n========== WHATSAPP GROUPS =========="
+  // );
 
-  Object.values(
-    groups
-  ).forEach(
-    (
-      group
-    ) => {
-      console.log(
-        `${group.subject} => ${group.id}`
-      );
-    }
-  );
+  // Object.values(
+  //   groups
+  // ).forEach(
+  //   (
+  //     group
+  //   ) => {
+  //     console.log(
+  //       `${group.subject} => ${group.id}`
+  //     );
+  //   }
+  // );
 
-  console.log(
-    "=====================================\n"
-  );
+  // console.log(
+  //   "=====================================\n"
+  // );
 } catch (
   error
 ) {

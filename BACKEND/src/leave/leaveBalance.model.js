@@ -76,6 +76,10 @@ const leaveBalanceSchema =
         default: null,
       },
 
+      policyPeriod: { type: String, default: null },
+      attendanceAccrual: { type: Schema.Types.Mixed, default: null },
+      archivedByPlan: { type: String, default: null },
+
       createdBy: {
         type: Schema.Types.ObjectId,
         ref: "User",
@@ -98,6 +102,7 @@ leaveBalanceSchema.index(
     employeeId: 1,
     leaveTypeId: 1,
     year: 1,
+    policyPeriod: 1,
   },
   {
     unique: true,

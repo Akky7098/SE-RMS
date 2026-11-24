@@ -5,6 +5,7 @@ const PROCESS_INTERVAL_MS =
   5 * 60 * 1000;
 
 let processorTimer = null;
+let startupTimer = null;
 let processorRunning = false;
 
 const processAttendanceQueue =
@@ -19,7 +20,7 @@ const processAttendanceQueue =
       const result =
         await attendanceService
           .processPendingPunches({
-            limit: 5000,
+            limit: 500,
           });
 
       console.log(
@@ -51,7 +52,7 @@ const startAttendanceProcessingScheduler =
      * Process existing backlog shortly
      * after application startup.
      */
-    setTimeout(
+    startupTimer = setTimeout(
       processAttendanceQueue,
       15000
     );
@@ -62,10 +63,19 @@ const startAttendanceProcessingScheduler =
         PROCESS_INTERVAL_MS
       );
 
+    startupTimer.unref?.();
     processorTimer.unref?.();
   };
 
+const stopAttendanceProcessingScheduler = () => {
+  clearTimeout(startupTimer);
+  clearInterval(processorTimer);
+  startupTimer = null;
+  processorTimer = null;
+};
+
 module.exports = {
+  stopAttendanceProcessingScheduler,
   startAttendanceProcessingScheduler,
   processAttendanceQueue,
 };

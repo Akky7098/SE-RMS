@@ -5,7 +5,13 @@
   "main": "src/server.js",
   "scripts": {
     "dev": "nodemon src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "plc:monitor": "node src/machine/plc.monitor.server.js",
+    "plc:diagnose": "node src/machine/plc.diagnose.js",
+    "plc:test": "node --test src/machine/*.test.js",
+    "plc:collect": "node src/machine/plc.collector.js",
+    "plc:vpn-check": "node src/machine/plc.vpn.check.js",
+    "collector": "node src/machine/plc.laptop.js"
   },
   "keywords": [
     "erp",
@@ -21,6 +27,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
+    "exceljs": "^4.4.0",
     "express": "^5.2.1",
     "express-rate-limit": "^8.6.2",
     "google-auth-library": "^11.0.2",

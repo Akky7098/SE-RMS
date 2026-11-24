@@ -162,6 +162,8 @@ const leaveAttachmentSchema =
 const leaveRequestSchema =
   new Schema(
     {
+      configuredPolicy: { type: Schema.Types.Mixed, default: null },
+      balanceId: { type: Schema.Types.ObjectId, ref: "LeaveBalance", default: null },
       requestNumber: {
         type:
           String,
@@ -217,8 +219,7 @@ const leaveRequestSchema =
         ref:
           "LeavePolicy",
 
-        required:
-          true,
+        required: function () { return !this.configuredPolicy; },
       },
 
       orgUnitCode: {

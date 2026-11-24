@@ -93,6 +93,15 @@ router.use(
   requireAuthenticatedUser
 );
 
+const settings = require("./leaveSettings.service");
+const settingsHandler = fn => async (req, res, next) => {
+  try { res.json({ success: true, data: await fn(req) }); } catch (error) { next(error); }
+};
+router.get("/settings/capability", settingsHandler(async req => ({ canManage: await settings.canManage(req.user) })));
+router.get("/settings", settingsHandler(async req => { await settings.requireManager(req.user); return settings.getSettings(); }));
+router.put("/settings", settingsHandler(req => settings.saveSettings(req.user, req.body)));
+router.get("/settings/employees", settingsHandler(req => settings.getEmployees(req.user)));
+
 /* =========================================================
    LEAVE TYPES
 ========================================================= */

@@ -135,6 +135,9 @@ const getEmployeeMeta =
       req,
       res
     ) => {
+      const { Department } = require('../department/department.model');
+      const departments = await Department.find({ status: 'ACTIVE' })
+        .select('_id name code parentDepartment').sort({ name: 1 }).lean();
       res
         .status(200)
         .json({
@@ -142,6 +145,7 @@ const getEmployeeMeta =
             true,
 
           data: {
+            departments,
             organizationUnits:
               ORG_UNITS,
 

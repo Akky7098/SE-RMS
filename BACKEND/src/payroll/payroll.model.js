@@ -1280,6 +1280,8 @@ appliedPolicies: {
         default: null,
       },
 
+      reviewRemarks: { type: String, trim: true, maxlength: 2000, default: "" },
+
       reviewedAt: {
         type: Date,
         default: null,

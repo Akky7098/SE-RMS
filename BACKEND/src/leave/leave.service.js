@@ -1,4 +1,8 @@
 const mongoose = require("mongoose");
+const q4Leave = require("./q4Leave2026.service");
+const settingsService = require("./leaveSettings.service");
+const standardLeave = require("./standardLeave.service");
+const { periodKey, eligibleForStandard } = require("./standardLeave.rules");
 
 const crypto =
   require("crypto");
@@ -243,6 +247,9 @@ const calculateCalendarDays = ({
   toDate,
   durationType,
 }) => {
+  if (!["FULL_DAY", "HALF_DAY", "FIRST_HALF", "SECOND_HALF"].includes(durationType)) {
+    throw createServiceError("Select a valid full-day or half-day duration.");
+  }
   const difference =
     differenceInDays(
       fromDate,
@@ -780,8 +787,8 @@ const generateRequestNumber =
 ========================================================= */
 
 const getLeaveTypes =
-  async () => {
-    return LeaveType
+  async ({ user = null, date = todayDateOnly() } = {}) => {
+    const types = await LeaveType
       .find({
         active: true,
       })
@@ -790,6 +797,18 @@ const getLeaveTypes =
         name: 1,
       })
       .lean();
+    const settings = await settingsService.getSettings();
+    const employee = user ? await Employee.findOne({ user: getUserId(user), status: "ACTIVE" }).lean() : null;
+    if (settings.policyType === "STANDARD") {
+      return types.filter(type => ["CL", "SL", "EL"].includes(type.code)).map(type => ({ ...type, allowHalfDay: true, requiresBalance: true, allowNegativeBalance: false, description: type.code === "EL" ? "Earned from full-present attendance under your employee group’s EL rule." : "Allocated by HR for the configured leave period." }));
+    }
+    if (q4Leave.isPlanEmployee(employee) && date >= "2026-10-01" && date <= "2026-12-31") {
+      return types.filter(type => type.code === "CL").map(type => ({
+        ...type, allowHalfDay: true, requiresBalance: true, allowNegativeBalance: false,
+        description: "October–December 2026: attendance-earned casual leave under your configured policy. First-half and second-half requests are available.",
+      }));
+    }
+    return types;
   };
 
 const getApplicablePolicy =
@@ -801,6 +820,13 @@ const getApplicablePolicy =
     const targetDate =
       date ||
       todayDateOnly();
+
+    const configured = await settingsService.getSettings();
+    if (configured.policyType === "STANDARD") {
+      const type = await LeaveType.findById(leaveTypeId).lean();
+      standardLeave.assertRequest(employee, type, targetDate, targetDate, configured);
+      return standardLeave.policy(type, configured, type.code === "EL" ? await standardLeave.employeeGroup(employee) : null);
+    }
 
     const policies =
       await LeavePolicy
@@ -927,6 +953,14 @@ const getApplicablePolicy =
       );
     }
 
+    if (q4Leave.isPlanEmployee(employee) && targetDate >= "2026-10-01" && targetDate <= "2026-12-31") {
+      const leaveType = await LeaveType.findById(leaveTypeId).lean();
+      q4Leave.assertPlanRequest(employee, leaveType, targetDate, targetDate);
+      const config = await require("./leaveSettings.service").getSettings();
+      const credits = employee.leavePlan2026 === "ESI_CL_2026_Q4" ? config.esiCredits : config.nonEsiCredits;
+      return { ...policy, allowHalfDay: true, minLeaveDays: 0.5, allowEmergencyOverride: false,
+        accrualType: "WORKED_DAYS", annualEntitlement: Math.round(credits.reduce((sum, value) => sum + value, 0) * 100) / 100 };
+    }
     return policy;
   };
 
@@ -947,6 +981,7 @@ const getOrCreateBalance =
           employeeId,
           leaveTypeId,
           year,
+          policyPeriod: null,
         });
 
     if (balance) {
@@ -1055,6 +1090,14 @@ const getMyBalances =
             .getFullYear()
       );
 
+    const configured = await settingsService.getSettings();
+    const standard = configured.policyType === "STANDARD";
+    const balanceYear = standard ? Number(configured.standard.startsOn.slice(0, 4)) : selectedYear;
+    const standardProgress = standard ? await standardLeave.sync(employee, configured) : null;
+    if (!standard && selectedYear === 2026 && q4Leave.isPlanEmployee(employee)) {
+      await q4Leave.syncAccrual(employee);
+    }
+
     const balances =
       await LeaveBalance
         .find({
@@ -1062,7 +1105,9 @@ const getMyBalances =
             employee._id,
 
           year:
-            selectedYear,
+            balanceYear,
+          policyPeriod: standard ? periodKey(configured.standard) : null,
+          archivedByPlan: null,
         })
         .populate(
           "leaveTypeId",
@@ -1077,9 +1122,9 @@ const getMyBalances =
       employee,
 
       year:
-        selectedYear,
-
-      balances,
+        balanceYear,
+      policyPeriod: standard ? configured.standard : null,
+      balances: standard && !standardProgress ? [] : standard && !standardProgress.EL.groupKnown ? balances.filter(balance => balance.leaveTypeId?.code !== "EL") : balances,
     };
   };
 
@@ -1246,6 +1291,10 @@ const validateRequestAgainstPolicy =
       throw createServiceError(
         "Leave end date cannot be before the start date."
       );
+    }
+
+    if (emergency && !policy.allowEmergencyOverride) {
+      throw createServiceError("Emergency requests are not supported by this leave policy.");
     }
 
     if (
@@ -1515,6 +1564,23 @@ const createLeaveRequest =
         durationType,
       });
 
+    const configured = await settingsService.getSettings();
+    const standard = configured.policyType === "STANDARD";
+    if (standard) {
+      standardLeave.assertRequest(employee, leaveType, fromDate, toDate, configured);
+      if (!eligibleForStandard(employee, configured.standard)) throw createServiceError("You do not meet the service eligibility for this leave period.");
+      if (leaveType.code === "EL" && !await standardLeave.employeeGroup(employee)) throw createServiceError("HR needs to set your ESI status before earned leave can be assigned. Casual and sick leave are unaffected.");
+      leaveType.requiresBalance = true;
+      leaveType.allowNegativeBalance = false;
+      await standardLeave.sync(employee, configured);
+    } else q4Leave.assertPlanRequest(employee, leaveType, fromDate, toDate);
+    if (!standard && q4Leave.isPlanEmployee(employee) && fromDate >= "2026-10-01" && toDate <= "2026-12-31") {
+      // Never allow a client to bypass the earned balance through leave-type flags.
+      leaveType.requiresBalance = true;
+      leaveType.allowNegativeBalance = false;
+      await q4Leave.syncAccrual(employee);
+    }
+
     await assertNoOverlap({
       employeeId:
         employee._id,
@@ -1535,23 +1601,22 @@ const createLeaveRequest =
           fromDate,
       });
 
-    const year =
-      getYearFromDate(
-        fromDate
-      );
+    const calendarYear = getYearFromDate(fromDate);
+    const year = standard ? Number(configured.standard.startsOn.slice(0, 4)) : calendarYear;
 
     if (
-      getYearFromDate(
+      !standard && getYearFromDate(
         toDate
-      ) !== year
+      ) !== calendarYear
     ) {
       throw createServiceError(
         "A leave request cannot currently span two calendar years. Submit separate requests for each year."
       );
     }
 
-    const balance =
-      await getOrCreateBalance({
+    let balance = standard
+      ? await LeaveBalance.findOne({ employeeId: employee._id, leaveTypeId: leaveType._id, year, policyPeriod: periodKey(configured.standard) })
+      : await getOrCreateBalance({
         employeeId:
           employee._id,
 
@@ -1564,6 +1629,7 @@ const createLeaveRequest =
           actorUserId,
       });
 
+    if (!balance) throw createServiceError("No leave balance is assigned for this period.", 409);
     await recalculateBalance(
       balance
     );
@@ -1597,7 +1663,7 @@ const createLeaveRequest =
     const requestNumber =
       await generateRequestNumber();
 
-    const availableBefore =
+    let availableBefore =
       calculateAvailableBalance(
         balance
       );
@@ -1611,12 +1677,22 @@ const createLeaveRequest =
 
       await session.withTransaction(
         async () => {
+          const activePolicy = await settingsService.getSettings(session);
+          if (activePolicy.revision !== configured.revision || activePolicy.policyType !== configured.policyType) throw createServiceError("Leave policy changed. Refresh and submit your request again.", 409);
+          // Re-read inside the transaction to prevent parallel applications from
+          // reserving the same earned days or overwriting each other's pending total.
+          balance = await LeaveBalance.findById(balance._id).session(session);
+          await validateRequestAgainstPolicy({ employee, leaveType, policy, fromDate, toDate,
+            durationType, totalDays, emergency, attachments, balance });
+          availableBefore = calculateAvailableBalance(balance);
           const created =
             await LeaveRequest
               .create(
                 [
                   {
                     requestNumber,
+                    balanceId: balance._id,
+                    configuredPolicy: standard ? { revision: configured.revision, ...configured.standard } : null,
 
                     employeeId:
                       employee._id,
@@ -1926,13 +2002,8 @@ const getMyRequests =
           filters.year
         );
 
-      query.fromDate = {
-        $gte:
-          `${year}-01-01`,
-
-        $lte:
-          `${year}-12-31`,
-      };
+      query.fromDate = { $lte: `${year}-12-31` };
+      query.toDate = { $gte: `${year}-01-01` };
     }
 
     return LeaveRequest
@@ -2289,10 +2360,7 @@ const approveRequest =
         )
         .lean();
 
-    const year =
-      getYearFromDate(
-        request.fromDate
-      );
+    const year = request.configuredPolicy ? Number(request.configuredPolicy.startsOn.slice(0, 4)) : getYearFromDate(request.fromDate);
 
     const session =
       await mongoose
@@ -2308,13 +2376,7 @@ const approveRequest =
             const balance =
               await LeaveBalance
                 .findOne({
-                  employeeId:
-                    request.employeeId,
-
-                  leaveTypeId:
-                    request.leaveTypeId,
-
-                  year,
+                  ...(request.balanceId ? { _id: request.balanceId } : { employeeId: request.employeeId, leaveTypeId: request.leaveTypeId, year, policyPeriod: null }),
                 })
                 .session(
                   session
@@ -2613,10 +2675,7 @@ const rejectRequest =
         )
         .lean();
 
-    const year =
-      getYearFromDate(
-        request.fromDate
-      );
+    const year = request.configuredPolicy ? Number(request.configuredPolicy.startsOn.slice(0, 4)) : getYearFromDate(request.fromDate);
 
     const session =
       await mongoose
@@ -2632,13 +2691,7 @@ const rejectRequest =
             const balance =
               await LeaveBalance
                 .findOne({
-                  employeeId:
-                    request.employeeId,
-
-                  leaveTypeId:
-                    request.leaveTypeId,
-
-                  year,
+                  ...(request.balanceId ? { _id: request.balanceId } : { employeeId: request.employeeId, leaveTypeId: request.leaveTypeId, year, policyPeriod: null }),
                 })
                 .session(
                   session
@@ -2992,10 +3045,7 @@ const cancelOwnRequest =
         )
         .lean();
 
-    const year =
-      getYearFromDate(
-        request.fromDate
-      );
+    const year = request.configuredPolicy ? Number(request.configuredPolicy.startsOn.slice(0, 4)) : getYearFromDate(request.fromDate);
 
     const session =
       await mongoose
@@ -3013,13 +3063,7 @@ const cancelOwnRequest =
             const balance =
               await LeaveBalance
                 .findOne({
-                  employeeId:
-                    request.employeeId,
-
-                  leaveTypeId:
-                    request.leaveTypeId,
-
-                  year,
+                  ...(request.balanceId ? { _id: request.balanceId } : { employeeId: request.employeeId, leaveTypeId: request.leaveTypeId, year, policyPeriod: null }),
                 })
                 .session(
                   session
@@ -3250,6 +3294,11 @@ const adjustBalance =
           new Date()
             .getFullYear()
       );
+
+    if ((await settingsService.getSettings()).policyType === "STANDARD") throw createServiceError("Use Leave settings to manage allocations for this policy.", 409);
+    if (q4Leave.isPlanEmployee(employee) && year === 2026) {
+      throw createServiceError("This balance is managed by the attendance-earned Q4 plan and cannot be manually adjusted.", 409);
+    }
 
     const quantity =
       Number(

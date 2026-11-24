@@ -20,7 +20,7 @@ const env = {
 
   mongoUri: process.env.MONGO_URI,
 
-  frontendUrls: (process.env.FRONTEND_URL || "https://nuvanata.io")
+  frontendUrls: (process.env.FRONTEND_URL || "https://www.erp1.sandeepedgetech.com")
     .split(",")
     .map((url) => url.trim()),
 
@@ -28,10 +28,10 @@ const env = {
   jwtRefreshSecret: process.env.JWT_REFRESH_SECRET,
 
   jwtAccessExpiresIn:
-    process.env.JWT_ACCESS_EXPIRES_IN || "15m",
+    process.env.JWT_ACCESS_EXPIRES_IN || "7d",
 
   refreshTokenDays:
-    Number(process.env.REFRESH_TOKEN_DAYS) || 7,
+    Math.max(7, Number(process.env.REFRESH_TOKEN_DAYS) || 30),
 
   cookieName:
     process.env.COOKIE_NAME || "se_rms_refresh",

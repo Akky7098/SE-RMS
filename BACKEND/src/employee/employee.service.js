@@ -1738,6 +1738,7 @@ const updateEmployee =
 
     if (
       payload.orgUnitCode &&
+      payload.orgUnitCode !== employee.orgUnitCode &&
       !getOrgUnit(
         payload.orgUnitCode
       )
@@ -1884,22 +1885,36 @@ const updateEmployee =
         }
       }
 
-      if (
-        employee.user &&
-        email !==
-          employee
-            .officialEmail
-      ) {
-        throw new ApiError(
-          400,
-          "Official email cannot be changed while a login account is linked. Change the user account email through User Administration."
-        );
+      const currentEmail = normalizeEmail(employee.officialEmail);
+      const emailChanged = String(email || '') !== String(currentEmail || '');
+      if (employee.user && emailChanged) {
+        const linkedUser = await User.findById(employee.user).select('email').lean();
+        // Compatibility with older forms that displayed login email as official
+        // email. Accept that unchanged fallback without overwriting the master.
+        const unchangedLoginFallback = !currentEmail &&
+          String(email || '') === String(normalizeEmail(linkedUser?.email) || '');
+        if (!unchangedLoginFallback) {
+          throw new ApiError(400, 'Official email cannot be changed while a login account is linked. Change the user account email through User Administration.');
+        }
+      } else {
+        employee.officialEmail = email;
       }
-
-      employee.officialEmail =
-        email;
     }
 
+    if (payload.status !== undefined) {
+      payload.status = String(payload.status).trim().toUpperCase();
+      if (!EMPLOYEE_STATUSES.includes(payload.status)) throw new ApiError(400, 'Invalid employee status');
+      if (payload.status === 'EXITED' && employee.status !== 'EXITED') {
+        return deactivateEmployee({ employeeId, actorUserId, exitDate: payload.exitDate });
+      }
+    }
+    if (payload.biometricCode !== undefined) {
+      const code = String(payload.biometricCode || '').trim().toUpperCase();
+      if (code && await Employee.exists({ biometricCode: code, _id: { $ne: employee._id } })) {
+        throw new ApiError(409, 'Biometric code already belongs to another employee');
+      }
+      employee.biometricCode = code || null;
+    }
     const allowedFields = [
       "companyCode",
       "mobileNumber",
@@ -1938,7 +1953,7 @@ const updateEmployee =
     employee.updatedBy =
       actorUserId;
 
-    await employee.save();
+    await employee.save({ validateModifiedOnly: true });
 
     if (
       employee.user
@@ -2011,7 +2026,7 @@ const deactivateEmployee =
     employee.updatedBy =
       actorUserId;
 
-    await employee.save();
+    await employee.save({ validateModifiedOnly: true });
 
     if (
       employee.user

@@ -1315,7 +1315,7 @@ const sendSelectionLoi =
           .CANDIDATE_PORTAL_BASE_URL ||
         process.env
           .APP_BASE_URL ||
-        "https://nuvanata.io/"
+        "https://www.erp1.sandeepedgetech.com/"
       ).replace(
         /\/+$/,
         ""

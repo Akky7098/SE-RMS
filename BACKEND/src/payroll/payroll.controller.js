@@ -413,10 +413,9 @@ const getRegister =
       const data =
         await payrollService
           .getPayrollRegister({
+            ...req.query,
             payrollRunId:
               req.params.payrollRunId,
-
-            ...req.query,
           });
 
       return ok(
@@ -454,6 +453,7 @@ const reviewEmployeePayroll =
       const data =
         await payrollService
           .updateEmployeePayrollReview({
+            remarks: req.body?.remarks,
             employeePayrollId:
               req.params.employeePayrollId,
 

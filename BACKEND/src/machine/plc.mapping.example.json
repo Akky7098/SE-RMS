@@ -1,0 +1,42 @@
+{
+  "machineName": "Replace with the machine name",
+  "tags": [
+    {
+      "enabled": false,
+      "id": "machine_running",
+      "label": "Machine running",
+      "area": "CIO",
+      "address": null,
+      "type": "BOOL",
+      "bit": null,
+      "functionCode": 3,
+      "unit": ""
+    },
+    {
+      "enabled": false,
+      "id": "production_count",
+      "label": "Production counter",
+      "area": "D",
+      "address": null,
+      "type": "UINT32",
+      "functionCode": 3,
+      "wordOrder": "MSW_FIRST",
+      "byteOrder": "BE",
+      "scale": 1,
+      "offset": 0,
+      "unit": "pieces"
+    },
+    {
+      "enabled": false,
+      "id": "cycle_time",
+      "label": "Cycle time",
+      "area": "D",
+      "address": null,
+      "type": "UINT16",
+      "functionCode": 3,
+      "scale": 0.1,
+      "offset": 0,
+      "unit": "seconds"
+    }
+  ]
+}

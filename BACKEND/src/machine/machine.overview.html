@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cutting machine | Sandeep Edgetech</title><link rel="stylesheet" href="__MACHINE_BASE__/overview.css"><script src="__MACHINE_BASE__/presentation.js" defer></script><script src="__MACHINE_BASE__/overview.js" defer></script></head>
+<body><main>
+<header><a class="brand" href="__MACHINE_BASE__/overview?source=database"><b>SE</b><span>SANDEEP<br>EDGETECH</span></a><div class="header-actions"><span id="connection" class="connection">Not connected</span><details id="access"><summary>Access</summary><div class="access-form"><label>Access key<input id="token" type="password" autocomplete="off"></label><button id="start">Connect</button><button id="pause" class="secondary" disabled>Pause</button><p id="message" role="status"></p></div></details></div></header>
+<section class="title"><div><p class="overline">PRODUCTION</p><h1>Cutting machine</h1><p class="subtitle">Indotech · LMGA 300 / 1050</p></div><div class="updated"><span>Last updated</span><strong id="last-sample">—</strong><small id="age">—</small></div></section>
+<section class="status-grid"><article id="machine-state-card" class="machine-state unknown"><p>Machine status</p><strong id="machine-state">Unknown</strong></article><article class="alarm-card"><p>Alarms</p><strong>Unknown</strong></article></section>
+<section class="metrics" aria-label="Machine readings">
+<article><p>Pieces completed <span>pcs</span></p><strong id="pieces">—</strong><small>HMI-matched integer display*</small></article>
+<article><p>Target pieces <span>pcs</span></p><strong id="target">—</strong></article>
+<article><p>Set cut length <span>mm</span></p><strong id="length">—</strong></article>
+<article><p>Set job diameter <span>mm</span></p><strong id="height">—</strong></article>
+<article><p>Cutting feed <span>mm/min</span></p><strong id="feed">—</strong></article>
+<article><p>Blade speed <span>m/min</span></p><strong id="blade">—</strong><small>HMI-matched integer display*</small></article>
+<article class="time-card"><p>Cutting time <span>hh:mm:ss</span></p><strong id="cut-time">—</strong></article>
+</section>
+<section class="readings"><div class="section-head"><h2>Recent readings</h2><span id="sample-count">—</span></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Pieces*</th><th>Target</th><th>Cut length (mm)</th><th>Feed (mm/min)</th><th>Data</th></tr></thead><tbody id="recent"><tr><td colspan="6">—</td></tr></tbody></table></div></section>
+<footer><span>*Integer format provisional · Machine status and alarm signals not yet mapped</span><a href="__MACHINE_BASE__/monitor">Engineering</a></footer>
+</main></body></html>

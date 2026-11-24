@@ -58,6 +58,7 @@ const requireAuthenticatedUser =
 router.use(
   requireAuthenticatedUser
 );
+router.use('/holidays', require('./holiday.route'));
 
 /* =========================================================
    EMPLOYEE SELF

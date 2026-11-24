@@ -1,311 +1,128 @@
-const net = require("net");
-
-/*
- * ============================================================
- * OMRON CP2E - MACHINE COMMUNICATION SERVICE
- * ============================================================
- *
- * CURRENT PHASE:
- * Network diagnostics only.
- *
- * IMPORTANT:
- * - No PLC memory is written.
- * - No PLC configuration is changed.
- * - No machine command is sent.
- * - TCP connection tests only.
- *
- * Once the PLC communication details and memory map are received,
- * actual READ-ONLY FINS/Modbus reads will be added here.
- * ============================================================
- */
-
-const PLC_CONFIG = {
-  ip: (process.env.PLC_IP || "").trim(),
-
-  ports: {
-    modbusTcp: Number(process.env.PLC_MODBUS_PORT || 502),
-    finsTcp: Number(process.env.PLC_FINS_PORT || 9600),
-  },
-
-  timeout: Number(process.env.PLC_CONNECTION_TIMEOUT || 2000),
-};
-
-/*
- * Validate IPv4 address.
- */
-function isValidIPv4(ip) {
-  if (!ip) return false;
-
-  const parts = ip.split(".");
-
-  if (parts.length !== 4) return false;
-
-  return parts.every((part) => {
-    if (!/^\d+$/.test(part)) return false;
-
-    const value = Number(part);
-
-    return value >= 0 && value <= 255;
-  });
-}
-
-/*
- * Validate TCP port.
- */
-function isValidPort(port) {
-  return (
-    Number.isInteger(port) &&
-    port >= 1 &&
-    port <= 65535
-  );
-}
-
-/*
- * Generic READ-ONLY TCP connectivity test.
- *
- * This does NOT send a PLC command.
- * It only attempts to establish a TCP connection.
- */
-function testTcpPort(host, port, timeout = 2000) {
-  return new Promise((resolve) => {
-    const socket = new net.Socket();
-
-    let finished = false;
-
-    const startedAt = Date.now();
-
-    const finish = (result) => {
-      if (finished) return;
-
-      finished = true;
-
-      const responseTimeMs = Date.now() - startedAt;
-
-      socket.destroy();
-
-      resolve({
-        port,
-        ...result,
-        responseTimeMs,
-      });
-    };
-
-    socket.setTimeout(timeout);
-
-    socket.once("connect", () => {
-      finish({
-        reachable: true,
-        reason: null,
-      });
-    });
-
-    socket.once("timeout", () => {
-      finish({
-        reachable: false,
-        reason: "TIMEOUT",
-      });
-    });
-
-    socket.once("error", (error) => {
-      finish({
-        reachable: false,
-        reason: error.code || error.message,
-      });
-    });
-
-    try {
-      socket.connect({
-        host,
-        port,
-      });
-    } catch (error) {
-      finish({
-        reachable: false,
-        reason: error.message,
-      });
+const { loadConfig, decodeWords } = require('./plc.config');
+const { readWords } = require('./plc.protocol');
+function createMachineService(configLoader = loadConfig, reader = readWords) {
+  let cache = null;
+  let flight = null;
+  let flightKey = null;
+  let lastReadAt = 0;
+  async function limitedRead(key, config, operation) {
+    if (flight) {
+      if (flightKey === key) return flight;
+      const error = Error('Another PLC read is in progress. Wait for it to finish.');
+      error.statusCode = 409;
+      throw error;
     }
+    if (cache?.key === key && Date.now() - cache.created < config.pollMs) return { ...cache.data, cached: true };
+    if (Date.now() - lastReadAt < config.pollMs) {
+      const error = Error('PLC polling interval has not elapsed. Wait before reading another range.');
+      error.statusCode = 429;
+      throw error;
+    }
+    flightKey = key;
+    lastReadAt = Date.now();
+    flight = Promise.resolve().then(operation);
+    try {
+      const data = await flight;
+      cache = { key, data, created: Date.now() };
+      return data;
+    } finally { flight = null; flightKey = null; }
+  }
+  const publicConfig = config => ({
+    machineName: config.machineName || 'PLC commissioning',
+    enabled: config.enabled, configured: config.enabled && !config.errors.length,
+    plc: { manufacturer: 'OMRON', family: 'CP2E (confirm model)', ip: config.ip, protocol: config.protocol, port: config.port },
+    connectionSettings: { unitId: config.unitId, addressOffset: config.addressOffset || 0, readFunction: config.readFunction, wordOrder: config.wordOrder, byteOrder: config.byteOrder },
+    mappingConfirmed: Boolean(config.mappingConfirmed), mappingNotes: config.mappingNotes || [],
+    mode: 'READ_ONLY', pollIntervalMs: config.pollMs || 5000,
+    configurationErrors: config.errors,
+    mappingCount: config.tags.length,
+    mapping: config.tags.map(tag => ({ id: tag.id, label: tag.label, sourceReference: tag.sourceReference || null, sourceAddress: tag.sourceAddress, area: tag.area || null, address: tag.address, bit: tag.bit ?? null, type: tag.type, functionCode: tag.functionCode || null, unit: tag.unit, scale: tag.scale ?? 1, offset: tag.offset ?? 0, wordOrder: tag.wordOrder || 'MSW_FIRST', byteOrder: tag.byteOrder || 'BE' })),
+    timestamp: new Date().toISOString()
   });
-}
-
-/*
- * Check PLC configuration before attempting communication.
- */
-function validateConfiguration() {
-  const errors = [];
-
-  if (!PLC_CONFIG.ip) {
-    errors.push("PLC_IP is not configured.");
-  } else if (!isValidIPv4(PLC_CONFIG.ip)) {
-    errors.push("PLC_IP is not a valid IPv4 address.");
+  async function getMachineStatus() {
+    const config = configLoader();
+    return { ...publicConfig(config), dataReadable: false, message: 'Configuration only. Press Start live reads to test actual memory reads.' };
   }
-
-  if (!isValidPort(PLC_CONFIG.ports.modbusTcp)) {
-    errors.push("PLC_MODBUS_PORT is invalid.");
-  }
-
-  if (!isValidPort(PLC_CONFIG.ports.finsTcp)) {
-    errors.push("PLC_FINS_PORT is invalid.");
-  }
-
-  if (
-    !Number.isFinite(PLC_CONFIG.timeout) ||
-    PLC_CONFIG.timeout <= 0
-  ) {
-    errors.push("PLC_CONNECTION_TIMEOUT is invalid.");
-  }
-
-  return {
-    valid: errors.length === 0,
-    errors,
-  };
-}
-
-/*
- * Main machine diagnostic.
- */
-async function getMachineStatus() {
-  const timestamp = new Date().toISOString();
-
-  const validation = validateConfiguration();
-
-  /*
-   * PLC IP not available yet.
-   */
-  if (!PLC_CONFIG.ip) {
-    return {
-      configured: false,
-
-      plc: {
-        manufacturer: "OMRON",
-        family: "CP2E",
-      },
-
-      mode: "READ_ONLY",
-
-      networkReachable: false,
-
-      dataReadable: false,
-
-      message:
-        "Waiting for PLC IP and communication details.",
-
-      timestamp,
+  async function getMachineData() {
+    const config = configLoader();
+    const key = JSON.stringify(config);
+    if (!config.enabled || config.errors.length || !config.tags.length) return {
+      ...publicConfig(config), dataReadable: false, quality: 'NOT_READY', rows: [],
+      message: !config.enabled ? 'PLC reads are disabled. Confirm the vendor settings, then set PLC_ENABLED=true and restart the backend.' : config.errors.length ? 'Correct configuration errors before reading.' : 'Add the vendor-confirmed tags to plc.mapping.json. No sample addresses are enabled.'
     };
+    return limitedRead(key, config, async () => {
+      const rows = [];
+      const started = Date.now();
+      let transportFailure = null;
+      for (const tag of config.tags) {
+        const remaining = config.maxReadMs - (Date.now() - started);
+        const row = { id: tag.id, label: tag.label, sourceReference: tag.sourceReference || null, address: config.protocol === 'MODBUS_TCP' ? `FC${tag.functionCode}:${tag.address}` : `${tag.area}${tag.address}${tag.type === 'BOOL' ? `.${tag.bit}` : ''}`, type: tag.type, unit: tag.unit, value: null, rawWords: [], quality: 'BAD', sampledAt: null, error: null };
+        try {
+          if (transportFailure) {
+            row.quality = 'SKIPPED';
+            throw transportFailure;
+          }
+          if (remaining < 100) throw Error('Sample time budget exhausted. Reduce mapping size or increase PLC_MAX_READ_MS.');
+          const buffer = await reader({ ...config, reuseConnection: true, timeout: Math.min(remaining, config.timeout) }, tag);
+          Object.assign(row, decodeWords(buffer, tag), { quality: 'GOOD', sampledAt: new Date().toISOString() });
+          require('./plc.diagnostics').log('register.decoded', { id: tag.id, address: tag.address, value: row.value, rawWords: row.rawWords });
+          if (tag.type === 'FLOAT32') {
+            row.wordOrder = tag.wordOrder || 'MSW_FIRST';
+            row.alternateWordOrder = row.wordOrder === 'LSW_FIRST' ? 'MSW_FIRST' : 'LSW_FIRST';
+            try { row.alternateValue = decodeWords(buffer, { ...tag, wordOrder: row.alternateWordOrder }).value; }
+            catch { row.alternateValue = null; }
+          }
+        } catch (error) {
+          row.error = error.message;
+          row.errorCode = error.code || null;
+          row.networkCode = error.networkCode || null;
+          row.diagnostics = error.diagnostics || null;
+          if (['PLC_CONNECT_TIMEOUT', 'PLC_NETWORK_ERROR', 'PLC_RESPONSE_TIMEOUT', 'PLC_CONNECTION_CLOSED'].includes(error.code)) transportFailure = error;
+        }
+        rows.push(row);
+      }
+      const good = rows.filter(row => row.quality === 'GOOD').length;
+      const data = { ...publicConfig(config), rows, cached: false, dataReadable: good === rows.length, quality: good === rows.length ? 'GOOD' : good ? 'PARTIAL' : 'BAD', successCount: good, durationMs: Date.now() - started, message: transportFailure ? transportFailure.message : `${good}/${rows.length} mapped values read successfully` };
+      return data;
+    });
   }
-
-  /*
-   * Configuration exists but is invalid.
-   */
-  if (!validation.valid) {
-    return {
-      configured: true,
-
-      plc: {
-        manufacturer: "OMRON",
-        family: "CP2E",
-        ip: PLC_CONFIG.ip,
-      },
-
-      mode: "READ_ONLY",
-
-      networkReachable: false,
-
-      dataReadable: false,
-
-      configurationErrors: validation.errors,
-
-      timestamp,
+  async function getRegisterProbe(query) {
+    const config = configLoader();
+    if (!config.enabled || config.errors.length) {
+      const error = Error('Enable and validate the PLC connection settings before probing. ' + config.errors.join('; '));
+      error.statusCode = 422;
+      throw error;
+    }
+    const decimal = (value, min, max, name) => {
+      if (typeof value !== 'string' || !/^\d+$/.test(value)) throw Error(`${name} must be an explicit decimal integer`);
+      const result = Number(value);
+      if (!Number.isInteger(result) || result < min || result > max) throw Error(`${name} must be ${min}–${max}`);
+      return result;
     };
+    let tag;
+    try {
+      const address = decimal(query.address, 0, 65535, 'Start address');
+      const words = decimal(query.count, 1, 16, 'Word count');
+      if (address + words > 65536) throw Error('Read range exceeds address 65535');
+      const area = String(query.area || '');
+      if (config.protocol.startsWith('FINS') && !['D', 'CIO', 'W', 'H', 'A'].includes(area)) throw Error('Choose a supported FINS word area');
+      const functionCode = config.protocol === 'MODBUS_TCP' ? decimal(query.functionCode, 3, 4, 'Read function') : 3;
+      tag = { address, words, area, functionCode };
+    } catch (error) { error.statusCode = 400; throw error; }
+    const key = 'probe:' + JSON.stringify({ config, tag });
+    return limitedRead(key, config, async () => {
+      const buffer = await reader({ ...config, reuseConnection: true, timeout: Math.min(config.timeout, config.maxReadMs) }, tag);
+      if (buffer.length !== tag.words * 2) throw Error('PLC returned a different word count');
+      const sampledAt = new Date().toISOString();
+      return { ...publicConfig(config), cached: false, quality: 'GOOD', dataReadable: true,
+        message: `Read ${tag.words} raw words. These have no business meaning until the vendor confirms the mapping.`,
+        rows: Array.from({ length: tag.words }, (_, index) => {
+          const value = buffer.readUInt16BE(index * 2);
+          return { id: `raw_${tag.address + index}`, label: 'Unmapped register', address: config.protocol === 'MODBUS_TCP' ? `FC${tag.functionCode}:${tag.address + index}` : `${tag.area}${tag.address + index}`, type: 'UINT16 (raw)', value, unit: '', rawWords: [value], rawHex: value.toString(16).padStart(4, '0').toUpperCase(), quality: 'GOOD', sampledAt, error: null };
+        })
+      };
+    });
   }
-
-  /*
-   * Test possible TCP services in parallel.
-   *
-   * NOTE:
-   *
-   * Port 502:
-   * Possible Modbus TCP server.
-   *
-   * Port 9600:
-   * Possible FINS/TCP service.
-   *
-   * FINS/UDP is NOT tested here because this is a TCP
-   * connectivity diagnostic.
-   */
-  const [modbusTcp, finsTcp] = await Promise.all([
-    testTcpPort(
-      PLC_CONFIG.ip,
-      PLC_CONFIG.ports.modbusTcp,
-      PLC_CONFIG.timeout
-    ),
-
-    testTcpPort(
-      PLC_CONFIG.ip,
-      PLC_CONFIG.ports.finsTcp,
-      PLC_CONFIG.timeout
-    ),
-  ]);
-
-  const networkReachable =
-    modbusTcp.reachable ||
-    finsTcp.reachable;
-
-  /*
-   * IMPORTANT:
-   *
-   * dataReadable stays false until we successfully perform
-   * an actual READ operation against a confirmed PLC address.
-   */
-  const dataReadable = false;
-
-  return {
-    configured: true,
-
-    plc: {
-      manufacturer: "OMRON",
-      family: "CP2E",
-      ip: PLC_CONFIG.ip,
-    },
-
-    mode: "READ_ONLY",
-
-    networkReachable,
-
-    dataReadable,
-
-    protocols: {
-      modbusTcp: {
-        port: PLC_CONFIG.ports.modbusTcp,
-        status: modbusTcp.reachable
-          ? "PORT_OPEN"
-          : "PORT_NOT_REACHABLE",
-        ...modbusTcp,
-      },
-
-      finsTcp: {
-        port: PLC_CONFIG.ports.finsTcp,
-        status: finsTcp.reachable
-          ? "PORT_OPEN"
-          : "PORT_NOT_REACHABLE",
-        ...finsTcp,
-      },
-
-      finsUdp: {
-        port: PLC_CONFIG.ports.finsTcp,
-        status: "NOT_TESTED",
-        message:
-          "FINS/UDP requires protocol-level testing after PLC network details are confirmed.",
-      },
-    },
-
-    message: networkReachable
-      ? "PLC network service detected. PLC memory read has not yet been verified."
-      : "No tested TCP PLC service is currently reachable.",
-
-    timestamp,
-  };
+  return { getMachineStatus, getMachineData, getRegisterProbe };
 }
-
-module.exports = {
-  getMachineStatus,
-};
+module.exports = { ...createMachineService(), createMachineService };

@@ -1,0 +1,43 @@
+[Unit]
+Description=SE ERP PLC collector (%i)
+Wants=network-online.target wg-quick@wg-plc.service
+After=network-online.target wg-quick@wg-plc.service
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=se-plc
+Group=se-plc
+WorkingDirectory=/var/www/SE-RMS/BACKEND
+EnvironmentFile=/etc/se-plc/%i.env
+Environment=NODE_ENV=production
+Environment=PLC_ENV_FILE=/dev/null
+Environment=PLC_STATE_DIR=/var/lib/se-plc/%i
+ExecStart=/usr/bin/node /var/www/SE-RMS/BACKEND/src/machine/plc.collector.js
+Restart=always
+RestartSec=15
+TimeoutStopSec=45
+StateDirectory=se-plc/%i
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+CapabilityBoundingSet=
+LockPersonality=true
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=se-plc-%i
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

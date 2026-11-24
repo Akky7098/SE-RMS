@@ -1,5 +1,7 @@
 const mongoose =
   require("mongoose");
+const { PAYROLL_ADJUSTMENT_TYPES } = require("./payroll.constants");
+const { creditRecords } = require('../attendance/sundayCredit');
 
 const {
   Employee,
@@ -1286,6 +1288,15 @@ const createAdjustment =
     payload,
     actorUserId,
   }) => {
+    if (!payload || !PAYROLL_ADJUSTMENT_TYPES.includes(payload.type)) {
+      throw createError("Select a valid payroll adjustment type.");
+    }
+    if (!Number.isFinite(Number(payload.amount)) || money(payload.amount) <= 0 || typeof payload.amount === "boolean") {
+      throw createError("Adjustment amount must be greater than zero.");
+    }
+    if (typeof payload.reason !== "string" || !payload.reason.trim()) {
+      throw createError("A reason is required for this adjustment.");
+    }
     if (
       !validObjectId(
         payload.employeeId
@@ -1336,7 +1347,7 @@ const createAdjustment =
           ),
 
         reason:
-          payload.reason,
+          payload.reason.trim(),
 
         remarks:
           payload.remarks ||
@@ -1431,6 +1442,9 @@ const buildAttendanceSnapshot =
         )
         .lean();
 
+    const holidays = await require('../attendance/holiday.service').activeBetween(period.periodStart, period.periodEnd);
+    const creditedRecords = creditRecords(records.map(record => ({ ...record, employeeId: employee._id })), [employee], period.periodStart, period.periodEnd, null, holidays);
+    const sundayPresentDays = creditedRecords.filter(record => record.sundayCredit || record.holidayCredit).length;
     const snapshot = {
       calendarDays:
         period.calendarDays,
@@ -1486,10 +1500,10 @@ const buildAttendanceSnapshot =
 
     for (
       const record
-      of records
+      of creditedRecords
     ) {
       switch (
-        record.presenceStatus
+        record.accountingPresenceStatus || record.presenceStatus
       ) {
         case "PRESENT":
           snapshot.presentDays +=
@@ -1574,7 +1588,7 @@ const buildAttendanceSnapshot =
       Math.max(
         0,
         period.calendarDays -
-          records.length
+          creditedRecords.length
       );
 
     snapshot.notMarkedDays +=
@@ -1589,9 +1603,9 @@ const buildAttendanceSnapshot =
         (
           rules.presentPaid !==
           false
-            ? snapshot.presentDays
+            ? snapshot.presentDays - sundayPresentDays
             : 0
-        ) +
+        ) + sundayPresentDays +
           snapshot.halfDays *
             Number(
               rules.halfDayValue ??
@@ -3033,6 +3047,7 @@ const updateEmployeePayrollReview =
   async ({
     employeePayrollId,
     approvedOvertimeMinutes,
+    remarks,
     actorUserId,
   }) => {
     const payroll =
@@ -3162,6 +3177,8 @@ const updateEmployeePayrollReview =
 
     payroll.reviewed =
       true;
+
+    if (remarks !== undefined) payroll.reviewRemarks = String(remarks).trim();
 
     payroll.reviewedBy =
       actorUserId;
@@ -3599,12 +3616,22 @@ const getPayrollRegister =
     payrollRunId,
     search = "",
     status,
+    departmentId,
+    designation,
     page = 1,
     limit = 100,
   }) => {
     const query = {
       payrollRunId,
     };
+
+    if (departmentId) {
+      if (!validObjectId(departmentId)) throw createError("Select a valid department.");
+      query["employeeSnapshot.departmentId"] = departmentId;
+    }
+
+    const designationScope = { ...query };
+    if (designation) query["employeeSnapshot.designation"] = String(designation).trim();
 
     if (
       status
@@ -3664,6 +3691,7 @@ const getPayrollRegister =
     const [
       items,
       total,
+      designations,
     ] =
       await Promise.all([
         EmployeePayroll
@@ -3688,11 +3716,13 @@ const getPayrollRegister =
           .countDocuments(
             query
           ),
+        EmployeePayroll.distinct("employeeSnapshot.designation", designationScope),
       ]);
 
     return {
       items,
       total,
+      designations: designations.filter(value => typeof value === "string" && value.trim()).sort((a, b) => a.localeCompare(b)),
       page:
         safePage,
       limit:
@@ -3778,6 +3808,7 @@ const getEmployeeByUser =
 ========================================================= */
 
 module.exports = {
+  buildAttendanceSnapshot,
   createPayrollPolicy,
   updatePayrollPolicy,
   getPayrollPolicies,

@@ -1,0 +1,10 @@
+# Proposed addressing: confirm no overlap before use. Never commit actual keys.
+[Interface]
+Address = 10.66.66.1/24
+ListenPort = 51820
+PrivateKey = REPLACE_WITH_VPS_PRIVATE_KEY
+
+[Peer]
+PublicKey = REPLACE_WITH_FACTORY_PUBLIC_KEY
+# Limit to the commissioned PLC, not the entire factory LAN.
+AllowedIPs = 10.66.66.2/32, 192.168.250.1/32

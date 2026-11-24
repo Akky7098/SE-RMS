@@ -2,6 +2,28 @@ const mongoose =
   require(
     "mongoose"
   );
+const { creditRecords, sundayDates } = require('./sundayCredit');
+
+// Reuse the authorized attendance scope, translating only employee-master fields.
+const withSundayCredits = async (items, { query, from, to, officeId }) => {
+  const holidays = await require('./holiday.service').activeBetween(from, to);
+  const credit = (rows, employees) => creditRecords(rows, employees, from, to, undefined, holidays);
+  if (query.workMode || query.isLate || (query.presenceStatus && !['PRESENT', 'WEEK_OFF', 'HOLIDAY'].includes(query.presenceStatus))) return credit(items, []);
+  if (!sundayDates(from, to).length && !holidays.length) return credit(items, []);
+  const translate = source => Object.fromEntries(Object.entries(source).flatMap(([key, value]) => {
+    if (key === 'employeeId') return [['_id', value]];
+    if (key === 'departmentId') return [['department', value]];
+    if (key === '$and') return [['$and', value.map(translate)]];
+    return [];
+  }));
+  const employeeQuery = { $and: [translate(query), { status: { $in: ['ACTIVE', 'NOTICE_PERIOD'] } }] };
+  if (officeId) {
+    const profiles = await EmployeeAttendanceProfile.find({ officeId, attendanceEnabled: true }).select('employeeId').lean();
+    employeeQuery.$and.push({ _id: { $in: profiles.map(profile => profile.employeeId) } });
+  }
+  const employees = await Employee.find(employeeQuery).select('_id user employeeCode fullName department').lean();
+  return credit(items, employees);
+};
 
 const {
   reverseGeocode,
@@ -496,15 +518,14 @@ const getEmployeeByUser =
       return null;
     }
 
-    return Employee.findOne({
-      user:
-        userId,
-
-      status: {
-        $ne:
-          "EXITED",
-      },
-    }).lean();
+    const direct = await Employee.findOne({ user: userId, status: { $ne: 'EXITED' } }).lean();
+    if (direct) return direct;
+    // Older accounts may have only the User.employee side populated.
+    const { User } = require('../user/user.model');
+    const user = await User.findById(userId).select('employee').lean();
+    if (!user?.employee) return null;
+    return Employee.findOne({ _id: user.employee, status: { $ne: 'EXITED' },
+      $or: [{ user: null }, { user: userId }] }).lean();
   };
 
 /* =========================================================
@@ -1911,7 +1932,12 @@ async function rebuildAttendanceDay(
     );
   }
 
-  const representativePunch =
+  // Approved HR corrections must not be replaced by a later biometric replay.
+  const protectedAttendance = await Attendance.findOne({ employeeId, businessDate,
+    $or: [{ 'regularization.status': 'APPROVED' }, { wasRegularized: true }, { manuallyEdited: true }] });
+  if (protectedAttendance) return protectedAttendance;
+
+  const firstRepresentativePunch =
     await RawAttendancePunch
       .findOne({
         employeeId,
@@ -1930,7 +1956,7 @@ async function rebuildAttendanceDay(
       .lean();
 
   if (
-    !representativePunch
+    !firstRepresentativePunch
   ) {
     throw createError(
       "No raw punches found for attendance business date."
@@ -1941,7 +1967,7 @@ async function rebuildAttendanceDay(
     await resolveAttendanceContextForBusinessDate(
       employeeId,
       businessDate,
-      representativePunch
+      firstRepresentativePunch
         .punchTime
     );
 
@@ -4228,6 +4254,12 @@ if (
   );
 }
 
+workforceItems = await withSundayCredits(workforceItems, { query, from, to, officeId });
+if (presenceStatus) {
+  const requested = String(presenceStatus).toUpperCase();
+  workforceItems = workforceItems.filter(row => !(row.sundayCredit || row.holidayCredit) || !['ABSENT', 'HALF_DAY', 'ON_LEAVE', 'NOT_MARKED'].includes(requested));
+  if (requested === 'HOLIDAY') workforceItems = workforceItems.filter(row => row.holidayCredit || row.presenceStatus === 'HOLIDAY');
+}
 const workforceTotal =
   workforceItems.length;
 
@@ -4244,17 +4276,11 @@ return {
     limit:
       safeLimit,
 
-    total:
-      workforceTotal,
-
-    pages:
-      Math.max(
-        1,
-        Math.ceil(
-          workforceTotal /
-            safeLimit
-        )
-      ),
+    // Pagination follows stored rows, which are the records skip/limit pages.
+    // Virtual Sunday/holiday and absent rows must not truncate that page count.
+    total: from === to ? workforceTotal : total,
+    returned: workforceTotal,
+    pages: Math.max(1, Math.ceil(total / safeLimit)),
   },
 };
   }
@@ -4369,12 +4395,13 @@ const getMonthlySummary =
         })
         .lean();
 
+    const summaryItems = await withSundayCredits(items, { query, from: options.from, to: options.to, officeId: options.officeId });
     const employeeMap =
       new Map();
 
     for (
       const item
-      of items
+      of summaryItems
     ) {
       const key =
         String(
@@ -4462,7 +4489,7 @@ const getMonthlySummary =
         );
 
       switch (
-        item.presenceStatus
+        item.accountingPresenceStatus || item.presenceStatus
       ) {
         case "PRESENT":
           summary.present +=

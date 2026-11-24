@@ -1,0 +1,13 @@
+# Optional Linux VPS defense in depth. Review with existing firewall first.
+# Load only after confirming the commissioned PLC address/protocol.
+# This adds an isolated table; never flush the existing firewall.
+# nft -c -f <file> validates before an administrator applies it.
+# Persist using your existing firewall manager after review.
+table inet se_plc_egress {
+  chain output {
+    type filter hook output priority -10; policy accept;
+    ip daddr 192.168.250.1 oifname != "wg-plc" counter reject
+    ip daddr 192.168.250.1 tcp dport != 9600 counter reject
+    ip daddr 192.168.250.1 meta l4proto != tcp counter reject
+  }
+}

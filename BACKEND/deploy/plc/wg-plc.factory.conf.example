@@ -1,0 +1,10 @@
+# For a Linux gateway; router-specific import support must be checked.
+[Interface]
+Address = 10.66.66.2/24
+PrivateKey = REPLACE_WITH_FACTORY_PRIVATE_KEY
+
+[Peer]
+PublicKey = REPLACE_WITH_VPS_PUBLIC_KEY
+Endpoint = 200.97.172.148:51820
+AllowedIPs = 10.66.66.1/32
+PersistentKeepalive = 25

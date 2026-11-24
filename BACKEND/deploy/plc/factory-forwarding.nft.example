@@ -1,0 +1,27 @@
+# Linux/nftables gateway reference ONLY. Not a Mercusys firmware configuration.
+# Replace interface and address placeholders after checking the actual gateway.
+# Requires IPv4 forwarding, WireGuard configured, and a working PLC-side route.
+# Validate: nft -c -f factory-forwarding.nft
+# Integrate with the gateway firewall manager; never flush the existing ruleset.
+# An accept here cannot override a drop in another base chain. The existing
+# firewall must also permit this exact VPN-to-PLC flow and its return traffic.
+
+define vpn_if = "wg-plc"
+define plc_if = "REPLACE_PLC_ETHERNET_INTERFACE"
+define collector_ip = 10.66.66.1
+define plc_ip = 192.168.250.1
+# Must be an assigned, confirmed unused gateway address on the PLC subnet.
+define gateway_plc_ip = REPLACE_CONFIRMED_GATEWAY_PLC_IP
+define plc_port = 9600
+
+table ip se_plc_factory_nat {
+    chain postrouting {
+        type nat hook postrouting priority srcnat; policy accept;
+        oifname $plc_if ip saddr $collector_ip ip daddr $plc_ip tcp dport $plc_port snat to $gateway_plc_ip
+    }
+}
+
+# Merge these two permissions into the gateway's existing FORWARD policy:
+# iifname $vpn_if oifname $plc_if ip saddr $collector_ip ip daddr $plc_ip tcp dport $plc_port ct state new,established accept
+# iifname $plc_if oifname $vpn_if ip saddr $plc_ip ip daddr $collector_ip tcp sport $plc_port ct state established accept
+# Do not allow arbitrary VPN access to the factory LAN.

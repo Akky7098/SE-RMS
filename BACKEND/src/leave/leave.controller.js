@@ -363,7 +363,7 @@ const getLeaveTypes =
     try {
       const types =
         await leaveService
-          .getLeaveTypes();
+          .getLeaveTypes({ user: req.user, date: req.query.date });
 
       return sendSuccess(
         res,
@@ -932,7 +932,7 @@ const getPublicApprovalPage =
                 "red",
 
               body:
-                `<div class="message">Please open the original approval link sent by SE-RMS.</div>`,
+                `<div class="message">Please open the original approval link sent by SE-ERP.</div>`,
             })
           );
       }
@@ -1013,7 +1013,7 @@ const getPublicApprovalPage =
                 "red",
 
               body:
-                `<div class="message">Please review the request inside SE-RMS.</div>`,
+                `<div class="message">Please review the request inside SE-ERP.</div>`,
             })
           );
       }
@@ -1200,7 +1200,7 @@ const getPublicApprovalPage =
               "Unable to continue",
 
             subtitle:
-              "SE-RMS could not validate this approval link.",
+              "SE-ERP could not validate this approval link.",
 
             tone:
               "red",
@@ -1336,7 +1336,7 @@ try {
               "Action not completed",
 
             subtitle:
-              "SE-RMS could not process this leave request.",
+              "SE-ERP could not process this leave request.",
 
             tone:
               "red",

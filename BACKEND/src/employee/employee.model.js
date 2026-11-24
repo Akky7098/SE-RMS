@@ -305,6 +305,12 @@ const employeeSchema =
           null,
       },
 
+      leavePlan2026: {
+        type: String,
+        enum: ["NON_ESI_CL_2026_Q4", "ESI_CL_2026_Q4", null],
+        default: null,
+      },
+
       workLocation: {
         type:
           String,

@@ -1070,232 +1070,29 @@ exports.getMonthlySummary =
   };
 
 /* =========================================================
-   CSV EXPORT
+   ATTENDANCE REGISTER EXPORT
 ========================================================= */
 
-exports.exportMonthlyAttendance =
-  async (
-    req,
-    res
-  ) => {
-    try {
-      const {
-        month,
-        year,
-      } =
-        req.query;
-
-      if (
-        !month ||
-        !year
-      ) {
-        return res
-          .status(
-            400
-          )
-          .json({
-            success:
-              false,
-
-            message:
-              "month and year are required.",
-          });
-      }
-
-      const y =
-        Number(
-          year
-        );
-
-      const m =
-        Number(
-          month
-        );
-
-      if (
-        !Number.isInteger(
-          y
-        ) ||
-        !Number.isInteger(
-          m
-        ) ||
-        m <
-          1 ||
-        m >
-          12
-      ) {
-        return res
-          .status(
-            400
-          )
-          .json({
-            success:
-              false,
-
-            message:
-              "Valid month and year are required.",
-          });
-      }
-
-      const lastDay =
-        new Date(
-          Date.UTC(
-            y,
-            m,
-            0
-          )
-        ).getUTCDate();
-
-      const from =
-        `${y}-${String(
-          m
-        ).padStart(
-          2,
-          "0"
-        )}-01`;
-
-      const to =
-        `${y}-${String(
-          m
-        ).padStart(
-          2,
-          "0"
-        )}-${String(
-          lastDay
-        ).padStart(
-          2,
-          "0"
-        )}`;
-
-      const rows =
-        await attendanceService
-          .getMonthlySummary({
-            actorUserId:
-              getUserId(
-                req
-              ),
-
-            access:
-              await getAttendanceScope(
-                req
-              ),
-
-            ...req.query,
-
-            from,
-
-            to,
-          });
-
-      const escapeCsv =
-        (
-          value
-        ) => {
-          const text =
-            String(
-              value ??
-                ""
-            );
-
-          return `"${text.replace(
-            /"/g,
-            '""'
-          )}"`;
-        };
-
-      const header = [
-        "Employee Code",
-        "Employee Name",
-        "Present",
-        "Absent",
-        "Half Day",
-        "Leave",
-        "Week Off",
-        "Holiday",
-        "WFH",
-        "Field Visit",
-        "On Duty",
-        "Late",
-        "Working Minutes",
-        "Overtime Minutes",
-      ];
-
-      const csv = [
-        header
-          .map(
-            escapeCsv
-          )
-          .join(
-            ","
-          ),
-
-        ...rows.map(
-          (
-            row
-          ) =>
-            [
-              row.employeeCode,
-              row.employeeName,
-              row.present,
-              row.absent,
-              row.halfDay,
-              row.leave,
-              row.weekOff,
-              row.holiday,
-              row.wfh,
-              row.fieldVisit,
-              row.onDuty,
-              row.late,
-              row
-                .totalWorkingMinutes,
-              row
-                .overtimeMinutes,
-            ]
-              .map(
-                escapeCsv
-              )
-              .join(
-                ","
-              )
-        ),
-      ].join(
-        "\n"
-      );
-
-      const filename =
-        `attendance-${y}-${String(
-          m
-        ).padStart(
-          2,
-          "0"
-        )}.csv`;
-
-      res.setHeader(
-        "Content-Type",
-        "text/csv; charset=utf-8"
-      );
-
-      res.setHeader(
-        "Content-Disposition",
-        `attachment; filename="${filename}"`
-      );
-
-      return res
-        .status(
-          200
-        )
-        .send(
-          csv
-        );
-    } catch (
-      error
-    ) {
-      return sendError(
-        res,
-        error
-      );
-    }
-  };
+exports.exportMonthlyAttendance = async (req,res) => {
+  try {
+    const reportService=require('./attendance.report');
+    const format=String(req.query.format||'csv').toLowerCase();
+    if(!['xlsx','pdf','csv'].includes(format))throw Object.assign(new Error('Choose Excel, PDF or CSV.'),{statusCode:400});
+    const report=await reportService.loadReport({
+      actorUserId:getUserId(req), access:await getAttendanceScope(req),
+      month:req.query.month,year:req.query.year,from:req.query.from,to:req.query.to,
+      departmentId:req.query.departmentId,officeId:req.query.officeId,employeeId:req.query.employeeId,
+      search:String(req.query.search||''),status:String(req.query.status||req.query.presenceStatus||'').toUpperCase(),
+      workMode:String(req.query.workMode||'').toUpperCase(),source:String(req.query.source||'').toUpperCase(),
+    });
+    const buffer=format==='xlsx'?await reportService.excel(report):format==='pdf'?await reportService.pdf(report):reportService.csv(report);
+    const types={xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',pdf:'application/pdf',csv:'text/csv; charset=utf-8'};
+    res.setHeader('Content-Type',types[format]);
+    res.setHeader('Content-Disposition',`attachment; filename="SE-RMS-Attendance-${report.from}-to-${report.to}.${format}"`);
+    res.setHeader('Cache-Control','private, no-store');
+    return res.status(200).send(buffer);
+  }catch(error){return sendError(res,error);}
+};
 
 /* =========================================================
    REQUEST REGULARIZATION

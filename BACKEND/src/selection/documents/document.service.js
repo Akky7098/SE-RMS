@@ -2886,7 +2886,7 @@ const submitCandidateDocuments =
         process
           .env
           .APP_BASE_URL ||
-        "https://nuvanata.io"
+        "https://www.erp1.sandeepedgetech.com"
       ).replace(
         /\/+$/,
         ""
@@ -3215,7 +3215,7 @@ const createFreshPortalUrl =
         process
           .env
           .APP_BASE_URL ||
-        "https://nuvanata.io"
+        "https://www.erp1.sandeepedgetech.com"
       ).replace(
         /\/+$/,
         ""
