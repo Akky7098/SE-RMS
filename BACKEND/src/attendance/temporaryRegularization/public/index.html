@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Regularization</title>
+  <link rel="stylesheet" href="/regularization/regularization.css">
+  <script src="/regularization/regularization.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><div class="shell"><h1>Regularization</h1><span class="header-note">Attendance register</span></div></header>
+  <main class="shell layout">
+    <section class="panel entry-panel" aria-labelledby="request-heading">
+      <div class="panel-heading"><div><h2 id="request-heading">Add attendance details</h2><p>Choose an employee and add the missing dates. Times are in IST.</p></div><span class="badge">Pending approval</span></div>
+      <form id="request-form">
+        <div class="form-grid identity-fields">
+          <label>Employee code <span aria-hidden="true">*</span><div class="lookup"><input id="employee-code" autocomplete="off" maxlength="30" placeholder="Enter employee code" required><button type="button" id="lookup-button">Find</button></div></label>
+          <label>Month <span aria-hidden="true">*</span><input id="month" type="month" required></label>
+        </div>
+        <p id="employee-message" class="field-message" role="status"></p>
+        <div id="employee-card" class="employee-card" hidden><strong id="employee-name"></strong><span id="employee-meta"></span></div>
+        <div class="dates-heading"><h3>Dates & punch times</h3><span id="row-count">0 dates</span></div>
+        <div id="date-rows"></div>
+        <button type="button" id="add-row" class="secondary">+ Add another date</button>
+        <div class="form-footer"><p>Submitting this form does not mark attendance. Approval will be handled separately.</p><button type="submit" id="submit-button" class="primary">Submit for approval</button></div>
+        <p id="form-message" role="status" class="message" tabindex="-1"></p>
+      </form>
+    </section>
+    <section class="panel requests-panel" aria-labelledby="list-heading">
+      <div class="panel-heading"><div><h2 id="list-heading">Submitted requests</h2><p>Open a request to see all its dates and times.</p></div><button type="button" id="refresh-list" class="secondary">Refresh</button></div>
+      <form id="filter-form" class="filters"><label>Month<input type="month" id="filter-month"></label><label>Employee code<input id="filter-code" maxlength="30" placeholder="All employees"></label><button type="submit" class="secondary">Search</button><button type="button" id="clear-filter" class="text-button">Clear</button></form>
+      <p id="list-message" class="field-message" role="status"></p>
+      <div class="table-scroll"><table><thead><tr><th>Employee</th><th>Month / dates</th><th>Status</th><th></th></tr></thead><tbody id="request-list"></tbody></table></div>
+      <div class="pagination"><button id="previous-page" type="button" class="secondary">← Previous</button><span id="page-info"></span><button id="next-page" type="button" class="secondary">Next →</button></div>
+    </section>
+  </main>
+  <dialog id="detail-dialog" aria-labelledby="detail-heading"><div class="dialog-header"><div><h2 id="detail-heading">Request details</h2><p id="detail-meta"></p></div><button id="close-detail" type="button" class="secondary" aria-label="Close details">Close</button></div><div id="detail-content"></div></dialog>
+  <template id="row-template"><fieldset class="date-row"><legend></legend><div class="row-fields"><label>Date<input type="date" class="date" required></label><label>Check-in<input type="time" class="check-in" required></label><label>Check-out<input type="time" class="check-out" required></label><button type="button" class="remove-row" aria-label="Remove date row">Remove</button></div><div class="row-bottom"><label class="next-day"><input type="checkbox" class="next-day-input"> Checkout is next day</label></div></fieldset></template>
+</body>
+</html>

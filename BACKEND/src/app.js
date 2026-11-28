@@ -524,6 +524,9 @@ app.use(
    attendance.route.js when wired there.
 ========================================================= */
 
+// Temporary HR register page. Public submission only; no attendance approval/write route.
+app.use('/regularization', require('./attendance/temporaryRegularization/regularization.route'));
+
 app.use(
   "/api/v1/attendance",
   attendanceRoutes
