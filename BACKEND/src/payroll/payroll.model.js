@@ -517,6 +517,11 @@ policySnapshot: {
       },
 
       statutory: {
+        // Employee contribution settings. Zero fixed amounts use wage-based calculation.
+        pfWageBase: { type: Number, min: 0 },
+        pfWageCeiling: { type: Number, min: 0 },
+        esiWageBase: { type: Number, min: 0 },
+        swEnabled: { type: Boolean, default: true },
         pfEnabled: {
           type: Boolean,
           default: false,
@@ -931,6 +936,9 @@ const employeeSnapshotSchema =
         default: null,
       },
 
+      bankName: String,
+      bankAccountLast4: String,
+      ifscCode: String,
       designation: String,
       workLocation: String,
       employmentType: String,
@@ -945,6 +953,8 @@ const employeeSnapshotSchema =
 const attendanceSnapshotSchema =
   new Schema(
     {
+      payrollAttendanceBasis: { type: String, enum: ['ATTENDANCE', 'FULL_MONTH'], default: 'ATTENDANCE' },
+      attendancePayableDays: { type: Number, min: 0 },
       calendarDays: {
         type: Number,
         default: 0,
@@ -1048,6 +1058,11 @@ const payrollMoneySchema =
         default: [],
       },
 
+      advanceBalance: { type: Number, default: 0 },
+      paymentAllocated: { type: Number, default: 0 },
+      paymentDifference: { type: Number, default: 0 },
+      netPaid: { type: Number, default: 0 },
+
       regularEarnings: {
         type: Number,
         default: 0,
@@ -1096,6 +1111,24 @@ const payrollMoneySchema =
 /* =========================================================
    EMPLOYEE PAYROLL
 ========================================================= */
+
+const monthlyWorkflowSchema = new Schema({
+  payCategory: { type: String, enum: ['SALARY', 'COMMISSION', 'PROFESSIONAL'], default: 'SALARY' },
+  paymentMode: { type: String, enum: ['BANK', 'CHEQUE', 'CASH', 'OTHER'], default: 'BANK' },
+  openingAdvance: { type: Number, default: 0, min: 0 },
+  advanceIssued: { type: Number, default: 0, min: 0 },
+  advanceRecovery: { type: Number, default: 0, min: 0 },
+  swDeduction: { type: Number, default: 0, min: 0 },
+  fine: { type: Number, default: 0, min: 0 },
+  chequeAmount: { type: Number, default: 0, min: 0 },
+  bhalgarhCash: { type: Number, default: 0 },
+  delhiCash: { type: Number, default: 0 },
+  mumbaiCash: { type: Number, default: 0 },
+  paymentRecorded: { type: Boolean, default: false },
+  paymentReference: { type: String, maxlength: 150, default: '' },
+  updatedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+  updatedAt: Date,
+}, { _id: false });
 
 const employeePayrollSchema =
   new Schema(
@@ -1303,6 +1336,13 @@ appliedPolicies: {
         ref: "User",
         default: null,
       },
+
+      advanceAllocations: [{
+        _id: false,
+        advanceId: { type: Schema.Types.ObjectId, ref: 'EmployeeAdvance' },
+        amount: { type: Number, min: 0, required: true }
+      }],
+      monthlyWorkflow: { type: monthlyWorkflowSchema, default: () => ({}) },
 
       calculationVersion: {
         type: Number,

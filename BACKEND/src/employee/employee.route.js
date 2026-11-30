@@ -44,6 +44,28 @@ router.use(
   authenticate
 );
 
+const bank = require('./employee.bank');
+const master = require('./employee.master.http');
+router.get('/:id/master-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, master.details);
+router.put('/:id/master-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, master.details);
+router.get('/:id/bank-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, bank.details);
+router.put('/:id/bank-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, bank.details);
+router.post('/import-bank', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, (req, res, next) => {
+  require('./employee.import').upload(req, res, error => {
+    if (error) return res.status(400).json({ success: false, message: error.message });
+    bank.importBank(req, res, next);
+  });
+});
+
+// Import never updates existing employees or provisions login accounts.
+const employeeImport = require('./employee.import');
+router.post('/import', requirePermission('EMPLOYEE', 'CREATE'), (req, res, next) => {
+  employeeImport.upload(req, res, error => {
+    if (error) return res.status(400).json({ success: false, message: error.message });
+    employeeImport.handle(req, res, next);
+  });
+});
+
 /* =========================================================
    META
 ========================================================= */

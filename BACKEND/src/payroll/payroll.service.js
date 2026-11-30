@@ -1,3 +1,6 @@
+const { applyFullMonth } = require('./payroll.full-month');
+const advanceService = require('./advance.service');
+const { applyWorkflow, normalizeWorkflow } = require('./payroll.workflow');
 const mongoose =
   require("mongoose");
 const { PAYROLL_ADJUSTMENT_TYPES } = require("./payroll.constants");
@@ -1659,7 +1662,7 @@ const buildAttendanceSnapshot =
         )
       );
 
-    return snapshot;
+    return applyFullMonth(employee, period, snapshot);
   };
 
 /* =========================================================
@@ -1706,6 +1709,7 @@ const calculateOvertime =
     divisor,
   }) => {
     if (
+      attendance.payrollAttendanceBasis === 'FULL_MONTH' ||
       !salary.overtime
         ?.eligible
     ) {
@@ -1797,6 +1801,8 @@ const calculateEmployeeMoney =
     adjustments,
     divisor,
   }) => {
+    // Full-month exemptions always use calendar days, even under fixed-30/working-day policies.
+    if (attendance.payrollAttendanceBasis === 'FULL_MONTH') divisor = attendance.calendarDays;
     const earnings = [];
 
     for (
@@ -1960,97 +1966,14 @@ const calculateEmployeeMoney =
       salary.statutory ||
       {};
 
-    if (
-      statutory.pfEnabled &&
-      Number(
-        statutory.pfAmount ||
-        0
-      ) >
-        0
-    ) {
-      deductions.push({
-        code:
-          "PF",
-
-        name:
-          "Provident Fund",
-
-        amount:
-          money(
-            statutory.pfAmount
-          ),
-
-        taxable:
-          false,
-
-        proratable:
-          false,
-
-        systemGenerated:
-          true,
-      });
-    }
-
-    if (
-      statutory.esiEnabled &&
-      Number(
-        statutory.esiAmount ||
-        0
-      ) >
-        0
-    ) {
-      deductions.push({
-        code:
-          "ESI",
-
-        name:
-          "ESI",
-
-        amount:
-          money(
-            statutory.esiAmount
-          ),
-
-        taxable:
-          false,
-
-        proratable:
-          false,
-
-        systemGenerated:
-          true,
-      });
-    }
-
-    if (
-      statutory.tdsEnabled &&
-      Number(
-        statutory.monthlyTds ||
-        0
-      ) >
-        0
-    ) {
-      deductions.push({
-        code:
-          "TDS",
-
-        name:
-          "TDS",
-
-        amount:
-          money(
-            statutory.monthlyTds
-          ),
-
-        taxable:
-          false,
-
-        proratable:
-          false,
-
-        systemGenerated:
-          true,
-      });
+    const calculatedDeductions = require('./payroll.deductions').calculateDeductions(
+      salary, attendance, divisor, regularEarnings
+    );
+    for (const component of calculatedDeductions) {
+      if (deductions.some(item => item.code === component.code && Number(item.amount) > 0)) {
+        throw Error(`Duplicate ${component.code} deduction: use statutory settings or a fixed component, not both`);
+      }
+      deductions.push(component);
     }
 
     if (
@@ -2209,6 +2132,7 @@ const buildExceptions =
     }
 
     if (
+      attendance.payrollAttendanceBasis !== 'FULL_MONTH' &&
       attendance
         .notMarkedDays >
       0
@@ -2226,6 +2150,7 @@ const buildExceptions =
     }
 
     if (
+      attendance.payrollAttendanceBasis !== 'FULL_MONTH' &&
       attendance
         .missingCheckoutCount >
       0
@@ -2542,6 +2467,7 @@ const generatePayroll =
             period.periodEnd
           )
         )
+        .select('+bankDetails')
         .lean();
 
     let exceptionCount =
@@ -2702,13 +2628,18 @@ const generatePayroll =
        *
        * Policy decides payroll rules.
        */
-      const moneyResult =
+      const previousPayroll = await EmployeePayroll.findOne({ payrollRunId: run._id, employeeId: employee._id }).select('monthlyWorkflow').lean();
+      const advanceSchedule = await advanceService.plan(employee._id, run.payrollMonth, run._id);
+      const monthlyWorkflow = advanceService.workflowFor(
+        previousPayroll?.monthlyWorkflow || { paymentMode: salary.paymentMode || 'BANK' }, advanceSchedule
+      );
+      const moneyResult = applyWorkflow(
         calculateEmployeeMoney({
           salary,
           attendance,
           adjustments,
           divisor,
-        });
+        }), monthlyWorkflow, adjustments);
 
       const exceptions =
         buildExceptions({
@@ -2778,6 +2709,9 @@ const generatePayroll =
                   ),
 
                 employeeSnapshot: {
+                  bankName: employee.bankDetails?.bankName || '',
+                  bankAccountLast4: employee.bankDetails?.accountNumber?.slice(-4) || '',
+                  ifscCode: employee.bankDetails?.ifscCode || '',
                   employeeCode:
                     employee
                       .employeeCode,
@@ -2820,6 +2754,8 @@ const generatePayroll =
                       .exitDate,
                 },
 
+                advanceAllocations: advanceSchedule.allocations,
+                monthlyWorkflow,
                 salarySnapshot: {
                   monthlyGross:
                     salary
@@ -3048,6 +2984,7 @@ const updateEmployeePayrollReview =
     employeePayrollId,
     approvedOvertimeMinutes,
     remarks,
+    monthlyWorkflow,
     actorUserId,
   }) => {
     const payroll =
@@ -3166,14 +3103,27 @@ const updateEmployeePayrollReview =
         })
         .lean();
 
+    const advanceSchedule = await advanceService.plan(payroll.employeeId, payroll.payrollMonth, payroll.payrollRunId);
+    if (advanceSchedule.managed && monthlyWorkflow !== undefined &&
+        ['openingAdvance', 'advanceIssued', 'advanceRecovery'].some(key => Number(monthlyWorkflow[key] || 0) !== advanceSchedule[key])) {
+      throw createError('Manage advance deductions in Advance Management; approved amounts are applied automatically', 409);
+    }
+    if (monthlyWorkflow !== undefined) {
+      payroll.monthlyWorkflow = { ...normalizeWorkflow(monthlyWorkflow), updatedBy: actorUserId, updatedAt: new Date() };
+    }
+
+    payroll.monthlyWorkflow = advanceService.workflowFor(
+      payroll.monthlyWorkflow?.toObject?.() || payroll.monthlyWorkflow || {}, advanceSchedule
+    );
+    payroll.advanceAllocations = advanceSchedule.allocations;
     payroll.money =
-      calculateEmployeeMoney({
+      applyWorkflow(calculateEmployeeMoney({
         salary,
         attendance:
           payroll.attendanceSnapshot,
         adjustments,
         divisor,
-      });
+      }), payroll.monthlyWorkflow?.toObject?.() || payroll.monthlyWorkflow || {}, adjustments);
 
     payroll.reviewed =
       true;
@@ -3429,112 +3379,27 @@ const approvePayroll =
     return run;
   };
 
-const finalizePayroll =
-  async ({
-    payrollRunId,
-    actorUserId,
-    lockReason = "",
-  }) => {
-    const run =
-      await PayrollRun
-        .findById(
-          payrollRunId
-        );
-
-    if (
-      !run
-    ) {
-      throw createError(
-        "Payroll run not found.",
-        404
-      );
-    }
-
-    if (
-      run.status !==
-      "APPROVED"
-    ) {
-      throw createError(
-        "Only APPROVED payroll can be finalized.",
-        409
-      );
-    }
-
-    const now =
-      new Date();
-
-    run.status =
-      "FINALIZED";
-
-    run.locked =
-      true;
-
-    run.lockReason =
-      lockReason ||
-      "Payroll finalized";
-
-    run.finalizedAt =
-      now;
-
-    run.finalizedBy =
-      actorUserId;
-
-    run.updatedBy =
-      actorUserId;
-
-    await run.save();
-
-    await EmployeePayroll
-      .updateMany(
-        {
-          payrollRunId:
-            run._id,
-        },
-        {
-          $set: {
-            status:
-              "FINALIZED",
-
-            locked:
-              true,
-
-            finalizedAt:
-              now,
-
-            finalizedBy:
-              actorUserId,
-          },
-        }
-      );
-
-    await PayrollAdjustment
-      .updateMany(
-        {
-          consumedByPayrollId: {
-            $in:
-              await EmployeePayroll
-                .find({
-                  payrollRunId:
-                    run._id,
-                })
-                .distinct(
-                  "_id"
-                ),
-          },
-
-          status:
-            "APPROVED",
-        },
-        {
-          $set: {
-            status:
-              "CONSUMED",
-          },
-        }
-      );
-
-    return run;
-  };
+const finalizePayroll = async ({ payrollRunId, actorUserId, lockReason = '' }) => {
+  let result;
+  await mongoose.connection.transaction(async session => {
+    const run = await PayrollRun.findById(payrollRunId).session(session);
+    if (!run) throw createError('Payroll run not found', 404);
+    if (run.status !== 'APPROVED') throw createError('Only APPROVED payroll can be finalized', 409);
+    await advanceService.validateFinalization(run, session);
+    const now = new Date();
+    Object.assign(run, { status: 'FINALIZED', locked: true, lockReason: lockReason || 'Payroll finalized',
+      finalizedAt: now, finalizedBy: actorUserId, updatedBy: actorUserId });
+    await run.save({ session });
+    await EmployeePayroll.updateMany({ payrollRunId: run._id }, { $set: {
+      status: 'FINALIZED', locked: true, finalizedAt: now, finalizedBy: actorUserId
+    } }, { session });
+    const ids = await EmployeePayroll.find({ payrollRunId: run._id }).session(session).distinct('_id');
+    await PayrollAdjustment.updateMany({ consumedByPayrollId: { $in: ids }, status: 'APPROVED' },
+      { $set: { status: 'CONSUMED' } }, { session });
+    result = run;
+  });
+  return result;
+};
 
 /* =========================================================
    QUERIES

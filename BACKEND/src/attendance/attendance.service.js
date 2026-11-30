@@ -4056,6 +4056,7 @@ if (
           "status",
         ].join(" ")
       )
+      .populate('department', 'name')
       .lean();
 
   const canIncludeSyntheticAbsent =
@@ -4120,11 +4121,10 @@ if (
           null,
 
         departmentId:
-          employee.department ||
-          null,
+          employee.department?._id || employee.department || null,
 
         departmentName:
-          "",
+          employee.department?.name || "",
 
         designationName:
           employee.designation ||

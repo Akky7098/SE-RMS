@@ -178,6 +178,31 @@ const employeeSchema =
           null,
       },
 
+      workUnit: {
+        type: String,
+        enum: [null, 'UNIT_1', 'UNIT_2'],
+        default: null,
+      },
+      archived: { type: Boolean, default: false, index: true },
+      archiveReason: { type: String, default: '' },
+      masterDetails: {
+        type: require('./employee.master.schema'),
+        select: false,
+        default: undefined,
+      },
+
+      bankDetails: {
+        type: new mongoose.Schema({
+          accountHolderName: { type: String, trim: true, maxlength: 150 },
+          bankName: { type: String, trim: true, maxlength: 150 },
+          branch: { type: String, trim: true, maxlength: 150 },
+          accountNumber: { type: String, match: /^\d{9,18}$/ },
+          ifscCode: { type: String, uppercase: true, match: /^[A-Z]{4}0[A-Z0-9]{6}$/ },
+        }, { _id: false }),
+        select: false,
+        default: undefined,
+      },
+
       mobileNumber: {
         type:
           String,

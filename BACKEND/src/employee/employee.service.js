@@ -1466,7 +1466,7 @@ const listEmployees =
         100
       );
 
-    const filter = {};
+    const filter = { archived: { $ne: true } };
 
     if (
       companyCode
@@ -1915,7 +1915,15 @@ const updateEmployee =
       }
       employee.biometricCode = code || null;
     }
+    if (payload.workUnit !== undefined && ![null, '', 'UNIT_1', 'UNIT_2'].includes(payload.workUnit)) {
+      throw new ApiError(400, 'Invalid work unit');
+    }
+    if (payload.workUnit && String(payload.workLocation || employee.workLocation || '').toUpperCase() !== 'SONIPAT') {
+      throw new ApiError(400, 'Units are available only for Sonipat');
+    }
+    if (payload.workLocation && String(payload.workLocation).toUpperCase() !== 'SONIPAT') payload.workUnit = null;
     const allowedFields = [
+      "workUnit",
       "companyCode",
       "mobileNumber",
       "orgUnitCode",

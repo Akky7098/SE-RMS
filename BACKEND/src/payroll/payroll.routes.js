@@ -72,6 +72,13 @@ router.use(
   requireAuthenticatedUser
 );
 
+const { requirePermission } = require('../middleware/permission.middleware');
+router.use('/advances', require('./advance.routes'));
+const workflow = require('./payroll.workflow.http');
+router.get('/runs/:payrollRunId/sheet', requirePermission('EMPLOYEE', 'UPDATE'), workflow.guard, require('./payroll.sheet').download);
+router.patch('/employee-payroll/:employeePayrollId/workflow', requirePermission('EMPLOYEE', 'UPDATE'), workflow.guard, workflow.save);
+router.get('/employee-payroll/:employeePayrollId/payslip', requirePermission('EMPLOYEE', 'UPDATE'), workflow.guard, workflow.payslip);
+
 /* =========================================================
    EMPLOYEE SELF SERVICE
 
