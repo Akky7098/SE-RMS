@@ -1,0 +1,14 @@
+.employee-master-panel { margin: 16px 0; border: 1px solid #c9d7df; border-radius: 16px; padding: 20px; background: #f7fafb; color: #203642; }
+.employee-master-panel header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.employee-master-panel h2 { font-size: 20px; margin: 0 0 8px; }
+.employee-master-panel details { border-top: 1px solid #d8e2e8; margin-top: 12px; padding-top: 12px; }
+.employee-master-panel summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
+.employee-master-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 12px 0; }
+.employee-master-grid label { display: grid; gap: 6px; min-width: 0; }
+.employee-master-grid span { font-size: 13px; color: #596f7c; }
+.employee-master-grid strong { font-size: 15px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.employee-master-grid input, .employee-master-grid select { width: 100%; padding: 10px; min-height: 44px; border: 1px solid #afc5d1; border-radius: 8px; font-size: 16px; }
+.employee-master-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.employee-master-controls button { padding: 11px 14px; border: 0; border-radius: 9px; background: #205363; color: white; cursor: pointer; font-weight: 600; }
+.employee-master-panel p { font-size: 13px; line-height: 1.5; }
+@media(max-width: 560px) { .employee-master-grid { grid-template-columns: 1fr; } .employee-master-panel { padding: 14px; } }

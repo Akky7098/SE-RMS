@@ -245,6 +245,7 @@ export const getAppNavigation = ({ user, access, hasModule }) => {
 
   return getDashboardAppsForRole(role)
     .filter((app) => {
+      if (app.code === "INDUSTRY40" && admin) return true;
       if (["HOME", "PEOPLE"].includes(app.code)) return true;
       if (app.code === "RECRUITMENT") {
         return hr.globalSuperAdmin || hr.hrMember || hasModule("RECRUITMENT") || hasModule("MANPOWER");

@@ -714,3 +714,30 @@ const payrollService = {
 };
 
 export default payrollService;
+
+export const downloadPayrollSheet = async (run, report = "management") => {
+  try {
+    const response = await api.get(`/payroll/runs/${run._id}/sheet`, { responseType: "blob", params: { report } });
+    const blob = response.data;
+    const signature = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+    if (signature[0] !== 80 || signature[1] !== 75) throw new Error("Invalid payroll file received. Please try again.");
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${report === "department" ? "Department Sheet" : "Salary Workflow"} - ${run.payrollMonth}-${String(run.companyCode || "All").replace(/[^a-zA-Z0-9_-]/g, "")}.xlsx`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    if (error.response?.data instanceof Blob) {
+      try {
+        const data = JSON.parse(await error.response.data.text());
+        throw new Error(data.message || "Payroll download failed");
+      } catch (parsed) {
+        if (!(parsed instanceof SyntaxError)) throw parsed;
+      }
+    }
+    throw apiError(error);
+  }
+};

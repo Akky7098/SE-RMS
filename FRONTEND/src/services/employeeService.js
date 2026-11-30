@@ -90,7 +90,6 @@ export const normalizeEmployee =
     const officialEmail =
       employee?.officialEmail ||
       employee?.companyEmail ||
-      linkedUser?.email ||
       "";
 
     /* =====================================================
@@ -191,7 +190,8 @@ export const normalizeEmployee =
 
       email:
         officialEmail ||
-        personalEmail,
+        personalEmail ||
+        linkedUser?.email || "",
 
       companyEmail:
         officialEmail,
@@ -562,7 +562,7 @@ export const normalizeEmployeeMeta =
               };
             }
           )
-        : organizationUnits;
+        : [];
 
     const rawDesignations =
       payload?.designations ||
@@ -945,6 +945,9 @@ export const buildEmployeePayload =
         ).trim();
     }
 
+    if (Object.prototype.hasOwnProperty.call(form, 'exitDate')) {
+      payload.exitDate = form.exitDate || null;
+    }
     return payload;
   };
 
@@ -997,13 +1000,20 @@ export const updateEmployee =
       );
     }
 
-    const response =
-      await api.patch(
-        `/employees/${employeeId}`,
-        buildEmployeePayload(
-          form
-        )
-      );
+    const payload = buildEmployeePayload(form);
+    const aliases = {
+      employeeCode: ['employeeCode'], companyCode: ['companyCode'],
+      fullName: ['fullName', 'name', 'displayName'], personalEmail: ['personalEmail', 'secondaryEmail'],
+      officialEmail: ['officialEmail', 'companyEmail'], mobileNumber: ['mobileNumber', 'phone'],
+      orgUnitCode: ['orgUnitCode', 'organizationUnit', 'organisationUnit'],
+      reportsTo: ['reportsTo', 'reportingManager'], biometricCode: ['biometricCode', 'biometricId']
+    };
+    for (const field of Object.keys(payload)) {
+      if (!(aliases[field] || [field]).some(key => Object.prototype.hasOwnProperty.call(form, key))) {
+        delete payload[field];
+      }
+    }
+    const response = await api.patch(`/employees/${employeeId}`, payload);
 
     const data =
       responseData(

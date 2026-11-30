@@ -58,17 +58,8 @@ function MyLeaveOverview({
           <div className="se-leave-compact-empty-copy">
             <strong>No upcoming leave</strong>
 
-            <span>
-              No pending or approved upcoming leave.
-            </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onApply}
-          >
-            Apply Leave
-          </button>
         </div>
       ) : (
         <>

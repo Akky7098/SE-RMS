@@ -1,0 +1,12 @@
+.se-manager-picker { position: relative; min-width: 0; }
+.se-manager-label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 9px; color: #334b51; }
+.se-manager-trigger { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 48px; padding: 12px 14px; border: 1px solid #cbd5da; border-radius: 12px; background: white; color: #193c42; font: inherit; text-align: left; cursor: pointer; }
+.se-manager-trigger:disabled { opacity: .55; cursor: default; }
+.se-manager-panel { position: absolute; top: 100%; left: 0; right: 0; margin-top: 5px; padding: 10px; z-index: 30; border: 1px solid #cbd5da; border-radius: 14px; background: white; box-shadow: 0 12px 30px #102e3b26; }
+.se-manager-panel input { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid #94a3b8; border-radius: 9px; padding: 10px 12px; font: inherit; font-size: 16px; }
+.se-manager-options { max-height: 240px; overflow-y: auto; overscroll-behavior: contain; margin-top: 6px; }
+.se-manager-options button { display: block; width: 100%; padding: 10px; min-height: 44px; border: 0; border-radius: 7px; background: white; color: #193c42; font: inherit; text-align: left; cursor: pointer; }
+.se-manager-options button:hover, .se-manager-options button:focus-visible { background: #e9f3f2; }
+.se-manager-options button.selected { background: #0e6864; color: white; }
+.se-manager-options small { display: block; font-size: 12px; margin-top: 4px; opacity: .8; }
+.se-manager-options p { padding: 8px; color: #64748b; }

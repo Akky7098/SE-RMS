@@ -48,42 +48,25 @@ api.interceptors.request.use(
 
 let refreshPromise = null;
 
-const refreshSession =
-  async () => {
-    if (!refreshPromise) {
-      refreshPromise = axios
-        .post(
-          `${API_BASE_URL}/auth/refresh`,
-          {},
-          {
-            withCredentials: true,
-          }
-        )
-        .then((response) => {
-          const accessToken =
-            response?.data?.data
-              ?.accessToken;
-
-          if (!accessToken) {
-            throw new Error(
-              "Refresh response did not contain access token"
-            );
-          }
-
-          localStorage.setItem(
-            "se_rms_access_token",
-            accessToken
-          );
-
-          return accessToken;
-        })
-        .finally(() => {
-          refreshPromise = null;
-        });
-    }
-
-    return refreshPromise;
-  };
+const refreshSession = async (rejectedToken) => {
+  if (!refreshPromise) {
+    const perform = async () => {
+      // Another tab may already have renewed this same browser session.
+      const current = localStorage.getItem('se_rms_access_token');
+      if (current && current !== rejectedToken) return current;
+      const response = await axios.post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true });
+      const token = response?.data?.data?.accessToken;
+      if (!token) throw new Error('Refresh response did not contain access token');
+      localStorage.setItem('se_rms_access_token', token);
+      return token;
+    };
+    const task = typeof navigator !== 'undefined' && navigator.locks?.request
+      ? navigator.locks.request('se-rms-session-refresh', perform)
+      : perform();
+    refreshPromise = task.finally(() => { refreshPromise = null; });
+  }
+  return refreshPromise;
+};
 
 api.interceptors.response.use(
   (response) => response,
@@ -112,7 +95,7 @@ api.interceptors.response.use(
 
       try {
         const newToken =
-          await refreshSession();
+          await refreshSession(String(originalRequest.headers?.Authorization || '').replace(/^Bearer /, ''));
 
         originalRequest.headers =
           originalRequest.headers ||
@@ -127,6 +110,11 @@ api.interceptors.response.use(
       } catch (
         refreshError
       ) {
+        // A temporary network/server failure does not invalidate the session.
+        if (refreshError?.response?.status !== 401) {
+          return Promise.reject(refreshError);
+        }
+
         localStorage.removeItem(
           "se_rms_access_token"
         );

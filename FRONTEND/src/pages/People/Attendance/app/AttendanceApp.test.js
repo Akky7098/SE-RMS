@@ -127,3 +127,23 @@ test.each([["Field visit", "FIELD_VISIT"], ["On duty", "ON_DUTY"]])("%s checks i
   fireEvent.click(screen.getByRole("button", { name: "Check in →" }));
   await waitFor(() => expect(startWebAttendance).toHaveBeenCalledWith({ workMode, latitude: 28.9, longitude: 77.1, accuracyMeters: 15 }));
 });
+
+test('Sunday Today and team cards show automatic Present without check-in', async () => {
+  const dateHelpers = require('../utils/attendanceHelpers');
+  const dateSpy = jest.spyOn(dateHelpers, 'todayKey').mockReturnValue('2026-11-01');
+  const sunday = { employeeId:'me', employeeName:'Sunday Employee', employeeCode:'SE1001',businessDate:'2026-11-01',presenceStatus:'WEEK_OFF',sundayCredit:true,accountingPresenceStatus:'PRESENT',synthetic:true,noAttendanceRecord:true };
+  getMyAttendance.mockResolvedValue({items:[sunday]});
+  getAttendance.mockResolvedValue({items:[sunday]});
+  useAuth.mockReturnValue({user:{role:'MANAGER'}});
+  try {
+    render(<AttendanceApp/>);
+    const {within} = require('@testing-library/react');
+    const card = screen.getByRole('region',{name:"Today's attendance"});
+    await waitFor(()=>expect(within(card).getByText('Present')).toBeInTheDocument());
+    expect(within(card).queryByText('Not marked')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Team attendance'}));
+    const employee = await screen.findByRole('button',{name:'Open monthly attendance for Sunday Employee'});
+    expect(within(employee).getByText('Present')).toBeInTheDocument();
+    expect(startWebAttendance).not.toHaveBeenCalled();
+  } finally { dateSpy.mockRestore(); }
+});

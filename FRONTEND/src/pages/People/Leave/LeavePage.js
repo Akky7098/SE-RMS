@@ -1,3 +1,4 @@
+import LeaveWorkspaceHeader from "./components/LeaveWorkspaceHeader";
 import React, {
   useCallback,
   useEffect,
@@ -19,6 +20,7 @@ import {
   rejectLeave,
 } from "../../../services/leaveService";
 
+import LeaveBalanceCard from "./components/LeaveBalanceCard";
 import MyLeaveOverview from "./components/MyLeaveOverview";
 import LeaveRequestList from "./components/LeaveRequestList";
 import LeaveApplyModal from "./components/LeaveApplyModal";
@@ -32,20 +34,6 @@ import LeaveEmptyState from "./components/LeaveEmptyState";
    ICONS
 ========================================================= */
 
-const CalendarIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <rect x="3" y="5" width="18" height="16" rx="3" />
-    <path d="M16 3v4M8 3v4M3 10h18" />
-  </svg>
-);
 
 const PlusIcon = () => (
   <svg
@@ -60,20 +48,6 @@ const PlusIcon = () => (
   </svg>
 );
 
-const RefreshIcon = () => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M20 11a8 8 0 1 0 1.3 4.4" />
-    <path d="M20 4v7h-7" />
-  </svg>
-);
 
 const ArrowIcon = () => (
   <svg
@@ -243,6 +217,7 @@ function LeavePage() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [leavePeriod, setLeavePeriod] = useState(null);
 
   const [applyOpen, setApplyOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -296,6 +271,7 @@ function LeavePage() {
     );
 
     setEmployee(result?.employee || null);
+    setLeavePeriod(result?.policyPeriod || null);
     setTypes(result?.types || []);
     setBalances(result?.balances || []);
     setRequests(result?.requests || []);
@@ -416,16 +392,6 @@ function LeavePage() {
       await loadPage({
         silent: true,
       });
-    } catch (error) {
-      showMessage(
-        "error",
-        getLeaveErrorMessage(
-          error,
-          "Unable to submit leave request."
-        )
-      );
-
-      throw error;
     } finally {
       setSubmitting(false);
     }
@@ -739,16 +705,6 @@ function LeavePage() {
     [balances]
   );
 
-  const employeeName =
-    employee?.fullName ||
-    employee?.name ||
-    "My Leave";
-
-  const employeeDesignation =
-    employee?.designation ||
-    employee?.jobTitle ||
-    "";
-
   /* =======================================================
      NAVIGATION
   ======================================================= */
@@ -872,80 +828,9 @@ function LeavePage() {
           PREMIUM HEADER
       =================================================== */}
 
-      <section className="se-leave-v2-hero">
-        <div className="se-leave-v2-hero-glow se-leave-v2-hero-glow--one" />
-        <div className="se-leave-v2-hero-glow se-leave-v2-hero-glow--two" />
-        <div className="se-leave-v2-hero-grid" />
+      <LeaveWorkspaceHeader year={currentYear} period={leavePeriod} refreshing={refreshing} onRefresh={handleRefresh} onApply={() => setApplyOpen(true)} />
 
-        <div className="se-leave-v2-hero-content">
-          <div className="se-leave-v2-hero-copy">
-            <div className="se-leave-v2-eyebrow">
-              <span className="se-leave-v2-eyebrow-line" />
-              PEOPLE · LEAVE
-            </div>
-
-            <div className="se-leave-v2-title-row">
-              <div className="se-leave-v2-title-icon">
-                <CalendarIcon />
-              </div>
-
-              <div>
-                <h1>Leave Management</h1>
-
-                <p>
-                  {employeeName}
-                  {employeeDesignation
-                    ? ` · ${employeeDesignation}`
-                    : ""}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="se-leave-v2-hero-actions">
-            <div className="se-leave-v2-year">
-              <span>LEAVE YEAR</span>
-              <strong>{currentYear}</strong>
-            </div>
-
-            <button
-              type="button"
-              className="se-leave-v2-refresh"
-              onClick={handleRefresh}
-              disabled={refreshing}
-              title="Refresh leave data"
-            >
-              <RefreshIcon />
-
-              <span>
-                {refreshing
-                  ? "Refreshing"
-                  : "Refresh"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="se-leave-v2-apply"
-              onClick={() =>
-                setApplyOpen(true)
-              }
-            >
-              <span className="se-leave-v2-apply-icon">
-                <PlusIcon />
-              </span>
-
-              <span>
-                <small>NEW REQUEST</small>
-                <strong>Apply Leave</strong>
-              </span>
-
-              <ArrowIcon />
-            </button>
-          </div>
-        </div>
-
-        <div className="se-leave-v2-hero-bottom">
+        <div className="se-leave-v2-hero-bottom se-leave-v2-stats">
           <div>
             <span>AVAILABLE</span>
             <strong>{availableDays}</strong>
@@ -1000,7 +885,6 @@ function LeavePage() {
             </>
           ) : null}
         </div>
-      </section>
 
       {/* ===================================================
           PRIMARY NAVIGATION
@@ -1074,73 +958,11 @@ function LeavePage() {
               </button>
             </div>
 
-           <div className="se-leave-v2-balance-grid">
+           <div className={`se-leave-v2-balance-grid ${balanceCards.length === 1 ? "se-leave-v2-balance-grid--single" : ""}`}>
   {balanceCards.length ? (
-    balanceCards.map((balance, index) => {
-      const available = balance.available;
-      const used = balance.used;
-
-      const total =
-        available + used;
-
-      const percentage =
-        total > 0
-          ? Math.min(
-              100,
-              Math.max(
-                0,
-                (available / total) * 100
-              )
-            )
-          : 0;
-
-      return (
-        <article
-          key={
-            balance?._id ||
-            balance?.leaveTypeId ||
-            balance?.resolvedLeaveType?._id ||
-            `${balance.displayCode}-${index}`
-          }
-          className="se-leave-v2-balance-card"
-        >
-          <div className="se-leave-v2-balance-top">
-            <span className="se-leave-v2-balance-code">
-              {balance.displayCode}
-            </span>
-
-            <strong>
-              {available}
-            </strong>
-          </div>
-
-          <h3>
-            {balance.displayName}
-          </h3>
-
-          <div className="se-leave-v2-balance-progress">
-            <span
-              style={{
-                width: `${percentage}%`,
-              }}
-            />
-          </div>
-
-          <div className="se-leave-v2-balance-meta">
-            <span>
-              <strong>
-                {available}
-              </strong>{" "}
-              available
-            </span>
-
-            <span>
-              {used} used
-            </span>
-          </div>
-        </article>
-      );
-    })
+    balanceCards.map((balance, index) => (
+      <LeaveBalanceCard key={balance._id || `${balance.displayCode}-${index}`} balance={balance} />
+    ))
   ) : (
     <div className="se-leave-v2-no-balance">
       No leave balance available.

@@ -22,6 +22,9 @@ function AttendanceFilters({
   setWorkMode,
   source,
   setSource,
+  designation = "",
+  setDesignation = () => {},
+  designations = [],
   departments = [],
   offices = [],
   canUseManagementFilters = false,
@@ -40,6 +43,7 @@ function AttendanceFilters({
       if (status) count += 1;
       if (workMode) count += 1;
       if (source) count += 1;
+      if (designation) count += 1;
 
       if (
         canUseManagementFilters &&
@@ -62,6 +66,7 @@ function AttendanceFilters({
       workMode,
       source,
       department,
+      designation,
       office,
       canUseManagementFilters,
     ]);
@@ -160,7 +165,7 @@ const handleRangeType = (code) => {
   };
 
   const hasAdvancedFilters =
-    Boolean(source) ||
+    Boolean(source) || Boolean(designation) ||
     Boolean(
       canUseManagementFilters &&
       department
@@ -173,6 +178,7 @@ const handleRangeType = (code) => {
   const advancedFilterCount =
     [
       source,
+      designation,
       canUseManagementFilters
         ? department
         : "",
@@ -713,6 +719,8 @@ const handleRangeType = (code) => {
 
               </label>
             ) : null}
+
+            {canUseManagementFilters && <label className="se-att-filter-v4-field"><span>DESIGNATION</span><select value={designation} onChange={event => setDesignation(event.target.value)}><option value="">All designations</option>{designations.map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
 
             {canUseManagementFilters ? (
               <label className="se-att-filter-v4-field">

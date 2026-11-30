@@ -31,3 +31,36 @@ export async function loadEmployeeChoices() {
   }));
   return [...new Map(records.map(item => [employeeId(item), item])).values()];
 }
+
+// Reporting is allowed across departments. Reject self/descendant choices here;
+// the backend independently validates cycles before saving.
+export function managerChoices(employees, currentId, companyCode, departmentId, orgUnitCode) {
+  const current = String(currentId || '');
+  const blocked = new Set(current ? [current] : []);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const employee of employees) {
+      const id = employeeId(employee);
+      const manager = employeeId(employee.reportsTo || employee.reportingManagerId);
+      if (manager && blocked.has(manager) && !blocked.has(id)) {
+        blocked.add(id);
+        changed = true;
+      }
+    }
+  }
+  return employees.filter(employee => {
+    const id = employeeId(employee);
+    if (!id || blocked.has(id)) return false;
+    if (!['ACTIVE', 'NOTICE_PERIOD'].includes(employee.status)) return false;
+    const superadmin = employee.role === 'SUPER_ADMIN' || employee.user?.systemRole === 'SUPER_ADMIN' || employee.user?.role === 'SUPER_ADMIN';
+    if (superadmin) return true;
+    if (companyCode && employee.companyCode !== companyCode) return false;
+    const department = employeeId(employee.departmentId || employee.department);
+    const operations = employee.orgUnitCode === 'OPERATIONS' ||
+      String(employee.departmentName || employee.department?.name || '').trim().toUpperCase() === 'OPERATIONS';
+    const sameDepartment = departmentId ? department === String(departmentId) :
+      Boolean(orgUnitCode && employee.orgUnitCode === orgUnitCode);
+    return sameDepartment || operations;
+  }).sort((a, b) => String(a.fullName || '').localeCompare(String(b.fullName || '')));
+}

@@ -1067,188 +1067,49 @@ export const getMonthlyAttendanceSummary =
    EXPORT MONTHLY ATTENDANCE
 ========================================================= */
 
-export const exportMonthlyAttendance =
-  async ({
-    month,
-    year,
-    format = "csv",
-  } = {}) => {
-    const normalizedMonth =
-      Number(month);
+export const exportMonthlyAttendance = async ({month,year,from,to,format='xlsx',departmentId,officeId,employeeId,workMode,source,status,search}={}) => {
+  const normalizedFormat=String(format).trim().toLowerCase();
+  if(!['xlsx','pdf','csv'].includes(normalizedFormat))throw new Error('Choose Excel, PDF or CSV.');
+  if(from||to){
+    const valid=value=>/^\d{4}-\d{2}-\d{2}$/.test(value||'')&&!Number.isNaN(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+    if(!valid(from)||!valid(to)||from>to)throw new Error('Select a valid attendance range.');
+  }else if(!Number.isInteger(Number(month))||Number(month)<1||Number(month)>12||!Number.isInteger(Number(year))||Number(year)<2000)throw new Error('Select a valid attendance month and year.');
+  return api.get('/attendance/export/monthly',{params:{month,year,from,to,format:normalizedFormat,departmentId,officeId,employeeId,workMode,source,status,search},responseType:'blob'});
+};
 
-    const normalizedYear =
-      Number(year);
-
-    const normalizedFormat =
-      String(
-        format || "csv"
-      )
-        .trim()
-        .toLowerCase();
-
-    if (
-      !Number.isInteger(
-        normalizedMonth
-      ) ||
-      normalizedMonth < 1 ||
-      normalizedMonth > 12
-    ) {
-      throw new Error(
-        "A valid month is required."
-      );
-    }
-
-    if (
-      !Number.isInteger(
-        normalizedYear
-      ) ||
-      normalizedYear < 2000
-    ) {
-      throw new Error(
-        "A valid year is required."
-      );
-    }
-
-    if (
-      ![
-        "csv",
-        "pdf",
-      ].includes(
-        normalizedFormat
-      )
-    ) {
-      throw new Error(
-        "Export format must be CSV or PDF."
-      );
-    }
-
-    return api.get(
-      "/attendance/export/monthly",
-      {
-        params: {
-          month:
-            normalizedMonth,
-
-          year:
-            normalizedYear,
-
-          format:
-            normalizedFormat,
-        },
-
-        responseType:
-          "blob",
-      }
-    );
-  };
-
-/* =========================================================
-   DOWNLOAD MONTHLY ATTENDANCE
-========================================================= */
-
-export const downloadMonthlyAttendance =
-  async ({
-    month,
-    year,
-    format = "csv",
-    filename = "",
-  } = {}) => {
-    const normalizedFormat =
-      String(
-        format || "csv"
-      )
-        .trim()
-        .toLowerCase();
-
-    const response =
-      await exportMonthlyAttendance({
-        month,
-        year,
-        format:
-          normalizedFormat,
-      });
-
-    const contentType =
-      response
-        ?.headers
-        ?.["content-type"] ||
-      (
-        normalizedFormat ===
-        "pdf"
-          ? "application/pdf"
-          : "text/csv;charset=utf-8"
-      );
-
-    const blob =
-      response
-        ?.data instanceof
-      Blob
-        ? response.data
-        : new Blob(
-            [
-              response?.data,
-            ],
-            {
-              type:
-                contentType,
-            }
-          );
-
-    const monthText =
-      String(
-        Number(month)
-      ).padStart(
-        2,
-        "0"
-      );
-
-    const downloadName =
-      filename ||
-      `attendance-${year}-${monthText}.${normalizedFormat}`;
-
-    const url =
-      window.URL
-        .createObjectURL(
-          blob
-        );
-
-    const anchor =
-      document
-        .createElement(
-          "a"
-        );
-
-    anchor.href =
-      url;
-
-    anchor.download =
-      downloadName;
-
-    anchor.style.display =
-      "none";
-
-    document.body
-      .appendChild(
-        anchor
-      );
-
-    anchor.click();
-
-    anchor.remove();
-
-    window.URL
-      .revokeObjectURL(
-        url
-      );
-
-    return {
-      success: true,
-      filename:
-        downloadName,
-      format:
-        normalizedFormat,
-    };
-  };
+export const downloadMonthlyAttendance = async ({filename='',...options}={}) => {
+  const format=String(options.format||'xlsx').toLowerCase();
+  let response;
+  try{response=await exportMonthlyAttendance({...options,format});}
+  catch(error){
+    if(error?.response?.data instanceof Blob){try{const data=JSON.parse(await error.response.data.text());throw new Error(data.message||'Attendance export failed.');}catch(parsed){if(!(parsed instanceof SyntaxError))throw parsed;}}
+    throw error;
+  }
+  const types = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', pdf: 'application/pdf', csv: 'text/csv;charset=utf-8' };
+  const received = response?.data instanceof Blob ? response.data : new Blob([response?.data]);
+  const head = new Uint8Array(await received.slice(0, 8).arrayBuffer());
+  const textHead = new TextDecoder().decode(head);
+  if (!received.size || (format === 'xlsx' && !(head[0] === 0x50 && head[1] === 0x4b)) ||
+      (format === 'pdf' && !textHead.startsWith('%PDF-'))) {
+    let message = 'The server did not return a valid attendance file. Please retry.';
+    try { message = JSON.parse(await received.text()).message || message; } catch { /* HTML/error payload, not a report. */ }
+    throw new Error(message);
+  }
+  const blob = new Blob([received], { type: types[format] });
+  const period = options.from ? `${options.from}-to-${options.to}` : `${options.year}-${String(options.month).padStart(2, '0')}`;
+  const base = String(filename || `SE-RMS-Attendance-${period}`).replace(/\.(xlsx|xls|pdf|csv)$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
+  const name = `${base}.${format}`;
+  const url = window.URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  // Give Safari/mobile browsers time to consume the file before releasing it.
+  setTimeout(() => window.URL.revokeObjectURL(url), 60000);
+  return {success:true,filename:name,format};
+};
 
 /* =========================================================
    WEB ATTENDANCE LOCATION VALIDATOR

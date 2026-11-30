@@ -1,4 +1,5 @@
 import React from "react";
+import PayrollSheetDownload from "./PayrollSheetDownload";
 
 const money = (value) =>
   new Intl.NumberFormat("en-IN", {
@@ -77,6 +78,7 @@ const PayrollRunDetail = ({
 
   const gross =
     Number(
+      run.totals?.grossEarnings ??
       run.grossEarnings ??
         run.summary
           ?.grossEarnings ??
@@ -87,6 +89,7 @@ const PayrollRunDetail = ({
 
   const deductions =
     Number(
+      run.totals?.totalDeductions ??
       run.totalDeductions ??
         run.summary
           ?.totalDeductions ??
@@ -97,6 +100,7 @@ const PayrollRunDetail = ({
 
   const net =
     Number(
+      run.totals?.netPay ??
       run.netPayroll ??
         run.netPay ??
         run.summary
@@ -160,6 +164,7 @@ const PayrollRunDetail = ({
         </div>
 
         <div className="se-payroll-run-detail__workflow">
+          <PayrollSheetDownload run={run} disabled={busy} />
           {canSubmit && (
             <button
               type="button"

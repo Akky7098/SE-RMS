@@ -1,7 +1,9 @@
+import PayrollWorkflow from './PayrollWorkflow';
 import React, {
   useEffect,
   useMemo,
   useState,
+  useRef,
 } from "react";
 
 /* =========================================================
@@ -289,20 +291,24 @@ const EmployeePayrollDrawer = ({
   loading = false,
   saving = false,
   locked = false,
+  notice = null,
+  onDismissNotice,
   onClose,
   onSaveReview,
+  onWorkflowSaved,
   onAddAdjustment,
   onSalaryStructure,
 }) => {
+  const noticeRef = useRef(null);
+  useEffect(() => {
+    if (notice) noticeRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [notice]);
   const attendance =
     record?.attendanceSnapshot ||
     record?.attendance ||
     {};
 
-  const payroll =
-    record?.money ||
-    record?.payroll ||
-    {};
+  const payroll = useMemo(() => record?.money || record?.payroll || {}, [record]);
 
   const employee =
     record?.employeeSnapshot ||
@@ -354,6 +360,8 @@ const EmployeePayrollDrawer = ({
       [payroll]
     );
 
+  const structureRows = useMemo(() => earningRows({ earnings: record?.salarySnapshot?.earnings || payroll.earnings }), [record?.salarySnapshot?.earnings, payroll.earnings]);
+
   const deductions =
     useMemo(
       () =>
@@ -402,6 +410,11 @@ const EmployeePayrollDrawer = ({
         .detectedOvertimeMinutes
     );
 
+  const updateReview = (field, value) => {
+    setReview(current => ({ ...current, [field]: value }));
+    onDismissNotice?.();
+  };
+
   const saveReview = () => {
     onSaveReview?.({
       approvedOvertimeMinutes:
@@ -421,13 +434,13 @@ const EmployeePayrollDrawer = ({
       onMouseDown={(event) => {
         if (
           event.target ===
-          event.currentTarget
+          event.currentTarget && !saving
         ) {
           onClose?.();
         }
       }}
     >
-      <aside className="se-payroll-drawer">
+      <aside className="se-payroll-drawer" role="dialog" aria-modal="true" aria-label="Employee payroll details">
         <header className="se-payroll-drawer__header">
           <div className="se-payroll-drawer-person">
             <span className="se-payroll-drawer-avatar">
@@ -461,6 +474,7 @@ const EmployeePayrollDrawer = ({
 
           <button
             type="button"
+            disabled={saving}
             className="se-payroll-drawer__close"
             onClick={onClose}
             aria-label="Close payroll details"
@@ -470,6 +484,10 @@ const EmployeePayrollDrawer = ({
         </header>
 
         <div className="se-payroll-drawer__body">
+          {!loading && record && <PayrollWorkflow record={record} onSaved={onWorkflowSaved} editable={!locked && !record.locked && ['CALCULATED', 'EXCEPTION', 'REVIEWED'].includes(record.status)} />}
+          {notice && <div ref={noticeRef} className={`se-payroll-drawer-notice is-${notice.type}`} role={notice.type === "error" ? "alert" : "status"}>
+            <span aria-hidden="true">{notice.type === "success" ? "✓" : "!"}</span><div><strong>{notice.type === "error" ? "Couldn’t complete the update" : notice.type === "warning" ? "Refresh needed" : "Update saved"}</strong><p>{notice.message}</p></div><button type="button" aria-label="Dismiss payroll notification" onClick={onDismissNotice}>×</button>
+          </div>}
           {loading ? (
             <div className="se-payroll-drawer-loading">
               Loading employee
@@ -562,17 +580,7 @@ const EmployeePayrollDrawer = ({
                 </div>
 
                 <div className="se-payroll-structure-grid">
-                  {earnings
-                    .filter((item) =>
-                      [
-                        "basic",
-                        "hra",
-                        "conveyance",
-                        "other",
-                      ].includes(
-                        item.key
-                      )
-                    )
+                  {structureRows
                     .map((item) => (
                       <div
                         key={
@@ -804,25 +812,8 @@ const EmployeePayrollDrawer = ({
                         review
                           .approvedOvertimeMinutes
                       }
-                      disabled={
-                        locked
-                      }
-                      onChange={(
-                        event
-                      ) =>
-                        setReview(
-                          (
-                            current
-                          ) => ({
-                            ...current,
-
-                            approvedOvertimeMinutes:
-                              event
-                                .target
-                                .value,
-                          })
-                        )
-                      }
+                      disabled={locked || saving}
+                      onChange={event => updateReview("approvedOvertimeMinutes", event.target.value)}
                     />
 
                     <small>
@@ -844,26 +835,9 @@ const EmployeePayrollDrawer = ({
                         review
                           .remarks
                       }
-                      disabled={
-                        locked
-                      }
+                      disabled={locked || saving}
                       placeholder="Optional review note"
-                      onChange={(
-                        event
-                      ) =>
-                        setReview(
-                          (
-                            current
-                          ) => ({
-                            ...current,
-
-                            remarks:
-                              event
-                                .target
-                                .value,
-                          })
-                        )
-                      }
+                      onChange={event => updateReview("remarks", event.target.value)}
                     />
                   </label>
                 </div>
@@ -1118,9 +1092,7 @@ const EmployeePayrollDrawer = ({
                 </span>
               ) : (
                 <span className="se-payroll-save-note">
-                  Review changes are
-                  recalculated by the
-                  backend.
+                  {Number(review.approvedOvertimeMinutes) !== Number(attendance.approvedOvertimeMinutes || 0) || review.remarks !== (record?.reviewRemarks || record?.remarks || "") ? "Unsaved changes · Save review to update this payroll." : "Review the calculation, then save your review."}
                 </span>
               )}
             </div>
@@ -1129,6 +1101,7 @@ const EmployeePayrollDrawer = ({
               <button
                 type="button"
                 className="se-payroll-btn se-payroll-btn--secondary"
+                disabled={saving}
                 onClick={onClose}
               >
                 Close

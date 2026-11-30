@@ -503,6 +503,7 @@ export const getMyLeaveDashboard =
           ?.year ||
         year,
 
+      policyPeriod: balanceResult?.policyPeriod || null,
       balances:
         balanceResult
           ?.balances ||
@@ -649,3 +650,7 @@ const leaveService = {
 };
 
 export default leaveService;
+export const getLeaveSettingsCapability = async () => unwrap(await api.get(`${BASE_URL}/settings/capability`));
+export const getLeaveSettings = async () => unwrap(await api.get(`${BASE_URL}/settings`));
+export const saveLeaveSettings = async config => unwrap(await api.put(`${BASE_URL}/settings`, config));
+export const getLeaveSettingsEmployees = async () => unwrap(await api.get(`${BASE_URL}/settings/employees`));

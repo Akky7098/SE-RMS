@@ -1,16 +1,17 @@
 import React, { useMemo } from "react";
-import { calendarDays, dateOf, dayStatus, calendarTone } from "./attendanceAppData";
+import { calendarDays, dateOf, dayStatus, calendarTone, countsAsPresent } from "./attendanceAppData";
+import { isPresentCredit } from '../utils/attendanceHelpers';
 
 export default function AttendanceCalendar({ month, records, today, onMonth, onDay, loading = false, personal = false }) {
   const indexed = useMemo(() => new Map(records.map(record => [dateOf(record), record])), [records]);
   const summary = useMemo(() => {
     const values = records.filter(record => dateOf(record).startsWith(month));
     return [
-      ["Present", values.filter(record => ["Present", "Checked in"].includes(dayStatus(record, dateOf(record), today))).length],
-      ["On leave", values.filter(record => record.presenceStatus === "ON_LEAVE").length],
+      ["Present", calendarDays(month).filter(Boolean).filter(date => countsAsPresent(indexed.get(date), date, today)).length],
+      ["On leave", values.filter(record => !isPresentCredit(record, null, today) && record.presenceStatus === "ON_LEAVE").length],
       ["Missing out", values.filter(record => dayStatus(record, dateOf(record), today) === "Missing checkout").length],
     ];
-  }, [records, month, today]);
+  }, [records, indexed, month, today]);
   const moveMonth = offset => {
     const [year, number] = month.split("-").map(Number);
     const date = new Date(Date.UTC(year, number - 1 + offset, 1));

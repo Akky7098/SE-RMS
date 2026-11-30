@@ -6,9 +6,11 @@ import React, {
 } from "react";
 
 import "./Payroll.css";
+import { employeeIdOf } from "./utils/payrollHelpers";
 
 import {
   approvePayrollRun,
+  approvePayrollAdjustment,
   createPayrollAdjustment,
   createPayrollPolicy,
   createPayrollRun,
@@ -42,7 +44,7 @@ import {
 } from "../../../services/employeeService";
 
 import {
-  getActiveDepartments,
+  getDepartments,
 } from "../../../services/departmentService";
 
 import {
@@ -125,7 +127,10 @@ const messageOf = (
 ========================================================= */
 
 const PayrollPage = () => {
+  const [employeeNotice, setEmployeeNotice] = useState(null);
   const [registerFilter, setRegisterFilter] = useState("ALL");
+  const [departmentError, setDepartmentError] = useState("");
+  const [departmentsLoading, setDepartmentsLoading] = useState(false);
 
   const [
     payrollMonth,
@@ -323,13 +328,15 @@ const [
 const loadPayrollMasterData =
   useCallback(
     async () => {
+      setDepartmentsLoading(true);
+      setDepartmentError("");
       try {
         const [
           employeeResult,
           departmentResult,
           officeResult,
         ] =
-          await Promise.all([
+          await Promise.allSettled([
             getEmployees({
               status:
                 "ACTIVE",
@@ -338,34 +345,35 @@ const loadPayrollMasterData =
                 1000,
             }),
 
-            getActiveDepartments(),
+            getDepartments(),
 
             getActiveOffices(),
           ]);
 
         setPayrollEmployees(
           Array.isArray(
-            employeeResult
+            employeeResult.value
           )
-            ? employeeResult
-            : employeeResult
+            ? employeeResult.value
+            : employeeResult.value
                 ?.records ||
               []
         );
 
+        if (departmentResult.status === "rejected") setDepartmentError("Departments couldn’t be loaded. Try again.");
         setPayrollDepartments(
           Array.isArray(
-            departmentResult
+            departmentResult.value
           )
-            ? departmentResult
+            ? departmentResult.value
             : []
         );
 
         setPayrollOffices(
           Array.isArray(
-            officeResult
+            officeResult.value
           )
-            ? officeResult
+            ? officeResult.value
             : []
         );
       } catch (err) {
@@ -385,7 +393,7 @@ const loadPayrollMasterData =
         setPayrollOffices(
           []
         );
-      }
+      } finally { setDepartmentsLoading(false); }
     },
     []
   );
@@ -637,7 +645,8 @@ const loadPayrollMasterData =
   const loadRegister =
     useCallback(
       async (
-        runId
+        runId,
+        { local = false } = {}
       ) => {
         if (
           !runId
@@ -663,19 +672,19 @@ const loadPayrollMasterData =
               }
             );
 
-          setRegister(
-            arrayOf(
-              result
-            )
-          );
+          const first = arrayOf(result);
+          const pages = Number(result?.pages || 1);
+          const remainder = pages > 1 ? await Promise.all(Array.from({ length: pages - 1 }, (_, index) =>
+            getPayrollRegister(runId, { page: index + 2, limit: result.limit || 500 })
+          )) : [];
+          setRegister([...first, ...remainder.flatMap(arrayOf)]);
         } catch (err) {
           setRegister(
             []
           );
 
-          showError(
-            err
-          );
+          if (local) throw err;
+          showError(err);
         } finally {
           setRegisterLoading(
             false
@@ -1042,12 +1051,9 @@ const loadPayrollMasterData =
         return;
       }
 
-      const employeeId =
-        row?.employeeId ||
-        row?.employeeSnapshot
-          ?.employeeId ||
-        row?.employee?._id;
-
+      setEmployeeNotice(null);
+      clearMessages();
+      const employeeId = employeeIdOf(row);
       setSelectedEmployeePayroll(
         row
       );
@@ -1069,8 +1075,7 @@ const loadPayrollMasterData =
       try {
         const result =
           await getEmployeePayroll(
-            selectedRun._id,
-            employeeId
+            row._id
           );
 
         setSelectedEmployeePayroll(
@@ -1080,9 +1085,7 @@ const loadPayrollMasterData =
           row
         );
       } catch (err) {
-        showError(
-          err
-        );
+        setEmployeeNotice({ type: "error", message: messageOf(err) });
       } finally {
         setEmployeeLoading(
           false
@@ -1105,23 +1108,11 @@ const loadPayrollMasterData =
         return;
       }
 
-      const employeeId =
-        selectedEmployeePayroll
-          .employeeId ||
-        selectedEmployeePayroll
-          .employeeSnapshot
-          ?.employeeId ||
-        selectedEmployeePayroll
-          .employee?._id;
-
+      const employeeId = employeeIdOf(selectedEmployeePayroll);
       if (
         !employeeId
       ) {
-        showError(
-          new Error(
-            "Employee ID is missing from payroll record."
-          )
-        );
+        setEmployeeNotice({ type: "error", message: "Employee ID is missing. Refresh this payroll record." });
 
         return;
       }
@@ -1130,16 +1121,17 @@ const loadPayrollMasterData =
         true
       );
 
-      clearMessages();
+      setEmployeeNotice(null);
 
+      let saved = false;
       try {
         const result =
           await reviewEmployeePayroll(
-            selectedRun._id,
-            employeeId,
+            selectedEmployeePayroll._id,
             payload
           );
 
+        saved = true;
         const updated =
           objectOf(
             result
@@ -1154,20 +1146,16 @@ const loadPayrollMasterData =
         }
 
         await loadRegister(
-          selectedRun._id
+          selectedRun._id, { local: true }
         );
 
         await loadRunDetail(
           selectedRun._id
         );
 
-        showSuccess(
-          "Employee payroll review saved."
-        );
+        setEmployeeNotice({ type: "success", message: "Payroll review saved. The employee’s calculation and run totals have been updated." });
       } catch (err) {
-        showError(
-          err
-        );
+        setEmployeeNotice({ type: saved ? "warning" : "error", message: saved ? "Your review was saved, but the latest register could not be refreshed. Refresh payroll to see the updated totals." : messageOf(err) });
       } finally {
         setEmployeeSaving(
           false
@@ -1201,33 +1189,13 @@ const loadPayrollMasterData =
       clearMessages();
 
       try {
-        await createPayrollAdjustment(
+        const adjustment = await createPayrollAdjustment(
           payload
         );
 
-        setAdjustmentOpen(
-          false
-        );
-
-        showSuccess(
-          "Payroll adjustment added successfully."
-        );
-
-        if (
-          selectedRun?._id
-        ) {
-          await loadRegister(
-            selectedRun._id
-          );
-
-          await loadRunDetail(
-            selectedRun._id
-          );
-        }
+        return objectOf(adjustment);
       } catch (err) {
-        showError(
-          err
-        );
+        throw err;
       } finally {
         setActionLoading(
           false
@@ -1250,10 +1218,9 @@ const loadPayrollMasterData =
         {};
 
       setSalaryEmployee({
+        salaryStructureId: record?.salaryStructureId,
         _id:
-          record?.employeeId ||
-          snapshot.employeeId ||
-          snapshot._id,
+          employeeIdOf(record),
 
         fullName:
           snapshot.employeeName ||
@@ -1307,13 +1274,9 @@ const loadPayrollMasterData =
           false
         );
 
-        showSuccess(
-          "Salary structure saved successfully."
-        );
+        setEmployeeNotice({ type: "success", message: "Salary draft saved. Activate the revision before regenerating payroll to use the new salary." });
       } catch (err) {
-        showError(
-          err
-        );
+        throw err;
       } finally {
         setActionLoading(
           false
@@ -1555,6 +1518,10 @@ const loadPayrollMasterData =
 
   {activeRun && (
     <PayrollRegister
+      departments={payrollDepartments}
+      departmentsLoading={departmentsLoading}
+      departmentError={departmentError}
+      onRetryDepartments={loadPayrollMasterData}
       filter={registerFilter}
       onFilterChange={setRegisterFilter}
       records={
@@ -1634,6 +1601,8 @@ const loadPayrollMasterData =
         EMPLOYEE DRAWER
     ==================================================== */}
       <EmployeePayrollDrawer
+        notice={employeeNotice}
+        onDismissNotice={() => setEmployeeNotice(null)}
         open={
           employeeDrawerOpen
         }
@@ -1657,6 +1626,15 @@ const loadPayrollMasterData =
           setSelectedEmployeePayroll(
             null
           );
+        }}
+        onWorkflowSaved={async updated => {
+          setSelectedEmployeePayroll(updated);
+          try {
+            await loadRegister(selectedRun._id, { local: true });
+            await loadRunDetail(selectedRun._id);
+          } catch (error) {
+            setEmployeeNotice({ type: 'warning', message: 'Salary inputs saved. Refresh to see the latest register totals.' });
+          }
         }}
         onSaveReview={
           handleSaveEmployeeReview
@@ -1706,8 +1684,6 @@ const loadPayrollMasterData =
         }
         employee={
           adjustmentEmployee
-            ?.employeeSnapshot ||
-          adjustmentEmployee
         }
         payrollMonth={
           activeRun
@@ -1722,9 +1698,15 @@ const loadPayrollMasterData =
             false
           )
         }
-        onSubmit={
-          handleCreateAdjustment
-        }
+        onSubmit={handleCreateAdjustment}
+        onApprove={async adjustmentId => {
+          setActionLoading(true);
+          try {
+            await approvePayrollAdjustment(adjustmentId);
+            setAdjustmentOpen(false);
+            setEmployeeNotice({ type: "success", message: "Adjustment approved. Regenerate payroll to include it in this employee’s pay." });
+          } finally { setActionLoading(false); }
+        }}
       />
 
       {/* ===================================================

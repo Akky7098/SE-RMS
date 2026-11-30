@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -11,14 +12,16 @@ import {
   toDateInputValue,
 } from "../utils/leaveHelpers";
 
+import { getLeaveErrorMessage } from "../../../../services/leaveService";
+import LeaveBalanceNotice, { hasInsufficientBalance } from "./LeaveBalanceNotice";
+import LeaveAccrualProgress from "./LeaveAccrualProgress";
+
 const initialForm = {
   leaveTypeId: "",
   fromDate: "",
   toDate: "",
   durationType: "FULL_DAY",
   reason: "",
-  emergency: false,
-  emergencyReason: "",
   contactDuringLeave: "",
 };
 
@@ -108,6 +111,14 @@ function LeaveApplyModal({
 
     setError("");
   }, [open]);
+
+  const errorRef = useRef(null);
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.focus();
+      errorRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+    }
+  }, [error]);
 
   const selectedType = useMemo(
     () =>
@@ -227,6 +238,8 @@ function LeaveApplyModal({
     selectedType,
   ]);
 
+  const insufficientBalance = hasInsufficientBalance(selectedType, selectedBalance, estimatedDays);
+
   if (!open) {
     return null;
   }
@@ -342,6 +355,11 @@ function LeaveApplyModal({
       return;
     }
 
+    if (selectedType?.requiresBalance && !selectedType?.allowNegativeBalance && available !== null && estimatedDays > available) {
+      setError("Your requested leave exceeds your available balance.");
+      return;
+    }
+
     if (!form.reason.trim()) {
       setError(
         "Enter the reason for leave."
@@ -349,30 +367,24 @@ function LeaveApplyModal({
       return;
     }
 
-    if (
-      form.emergency &&
-      !form.emergencyReason.trim()
-    ) {
-      setError(
-        "Enter the emergency reason."
-      );
-      return;
-    }
-
-    await onSubmit({
+    try {
+      await onSubmit({
       ...form,
 
       reason:
         form.reason.trim(),
 
-      emergencyReason:
-        form.emergencyReason.trim(),
+      emergency: false,
+      emergencyReason: "",
 
       contactDuringLeave:
         form.contactDuringLeave.trim(),
 
       source: "WEB",
-    });
+      });
+    } catch (failure) {
+      setError(getLeaveErrorMessage(failure, "We couldn’t submit your request. Please try again."));
+    }
   };
 
   return (
@@ -421,6 +433,7 @@ function LeaveApplyModal({
           className="se-leave-apply-v2-form"
           onSubmit={handleSubmit}
         >
+          {error ? <div ref={errorRef} tabIndex={-1} role="alert" className="se-leave-submit-error"><strong>We couldn’t submit your request</strong><p>{error}</p></div> : null}
           {/* LEAVE TYPE */}
           <section className="se-leave-apply-v2-section">
             <div className="se-leave-apply-v2-section-title">
@@ -553,15 +566,14 @@ function LeaveApplyModal({
 
                 <div>
                   <span>
-                    AFTER REQUEST
+                    {insufficientBalance ? "ADDITIONAL NEEDED" : "AFTER REQUEST"}
                   </span>
 
                   <strong>
                     {available === null
                       ? "—"
                       : formatDays(
-                          available -
-                            estimatedDays
+                          insufficientBalance ? estimatedDays - available : available - estimatedDays
                         )}
                   </strong>
 
@@ -569,7 +581,10 @@ function LeaveApplyModal({
                 </div>
               </div>
             ) : null}
+            <LeaveBalanceNotice type={selectedType} balance={selectedBalance} requested={estimatedDays} />
           </section>
+
+          <LeaveAccrualProgress balance={selectedBalance} />
 
           {/* DATES */}
           <section className="se-leave-apply-v2-section">
@@ -617,6 +632,7 @@ function LeaveApplyModal({
                 <input
                   id="leave-to"
                   type="date"
+                  min={form.fromDate}
                   value={
                     form.toDate
                   }
@@ -711,66 +727,7 @@ function LeaveApplyModal({
               />
             </div>
 
-            <label className="se-leave-apply-v2-emergency">
-              <input
-                type="checkbox"
-                checked={
-                  form.emergency
-                }
-                onChange={(event) =>
-                  update(
-                    "emergency",
-                    event.target.checked
-                  )
-                }
-              />
-
-              <span className="se-leave-apply-v2-checkmark">
-                ✓
-              </span>
-
-              <span>
-                <strong>
-                  Emergency request
-                </strong>
-
-                <small>
-                  Mark only when immediate
-                  attention is required
-                </small>
-              </span>
-            </label>
-
-            {form.emergency ? (
-              <div className="se-leave-apply-v2-field se-leave-apply-v2-field--full">
-                <label htmlFor="leave-emergency">
-                  Emergency Details
-                </label>
-
-                <textarea
-                  id="leave-emergency"
-                  rows="2"
-                  value={
-                    form.emergencyReason
-                  }
-                  onChange={(event) =>
-                    update(
-                      "emergencyReason",
-                      event.target.value
-                    )
-                  }
-                  placeholder="Briefly explain the emergency"
-                />
-              </div>
-            ) : null}
           </section>
-
-          {error ? (
-            <div className="se-leave-apply-v2-error">
-              <span>!</span>
-              {error}
-            </div>
-          ) : null}
 
           <footer className="se-leave-apply-v2-footer">
             <button
@@ -785,7 +742,8 @@ function LeaveApplyModal({
             <button
               type="submit"
               className="se-leave-apply-v2-submit"
-              disabled={submitting}
+              aria-describedby={insufficientBalance ? "leave-balance-notice" : undefined}
+              disabled={submitting || insufficientBalance}
             >
               <span>
                 {submitting

@@ -34,3 +34,13 @@ test('production root URL has no deployment prefix', () => {
   expect(appUrl('login')).toBe('/login');
   expect(publicAsset('se-logo.png')).toBe('/se-logo.png');
 });
+
+test.each(['http://localhost:5000/api/v1','http://127.0.0.1:5000/api/v1','http://[::1]:5000/api/v1','http://0.0.0.0:5000/api/v1'])('production build cannot call a local backend: %s', value => {
+  process.env.NODE_ENV='production';
+  process.env.REACT_APP_API_BASE_URL=value;
+  expect(require('./urls').API_BASE_URL).toBe('https://api.nuvanata.io/api/v1');
+});
+test('a configured remote production API remains supported',()=>{
+ process.env.NODE_ENV='production';process.env.REACT_APP_API_BASE_URL='https://api.nuvanata.io/api/v1/';
+ expect(require('./urls').API_BASE_URL).toBe('https://api.nuvanata.io/api/v1');
+});

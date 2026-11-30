@@ -1,3 +1,5 @@
+import AdvancePage from "../People/Advance/AdvancePage";
+import Industry40Page from "../Industry40/Industry40Page";
 import { publicAsset } from "../../config/urls";
 import React, {
   useEffect,
@@ -489,6 +491,7 @@ const PEOPLE_PAGE_META = {
       "Shift Management",
   },
 
+   advances: { title: "Advance Management" },
    payroll: {
     title:
       "Payroll",
@@ -712,6 +715,7 @@ const DashboardWeb =
             (
               app
             ) => {
+              if (app.code === "INDUSTRY40" && ["SUPER_ADMIN", "ADMIN"].includes(role)) return true;
               if (
                 app.code ===
                 "HOME"
@@ -755,6 +759,7 @@ const DashboardWeb =
           ),
         [
           roleApps,
+          role,
           access?.fullAccess,
           hasModule,
           hrAccess,
@@ -1851,6 +1856,9 @@ const DashboardWeb =
     <ShiftPage />
   );
 
+case "advances":
+  return <AdvancePage />;
+
 case "payroll":
   return (
     <PayrollPage />
@@ -2230,7 +2238,7 @@ case "payroll":
 
           <div
             className={
-              isPeopleFullModulePage
+              (isPeopleFullModulePage || currentApp?.code === "INDUSTRY40")
                 ? "se-web-dashboard-content se-web-dashboard-content--full-module"
                 : "se-web-dashboard-content"
             }
@@ -2240,7 +2248,9 @@ case "payroll":
                 RECRUITMENT
             ============================================== */}
 
-            {isRecruitmentApp ? (
+            {currentApp?.code === "INDUSTRY40" ? (
+              <Industry40Page />
+            ) : isRecruitmentApp ? (
               <RecruitmentWorkspace />
             ) : isPeopleFullModulePage ? (
               renderPeopleWorkspace()

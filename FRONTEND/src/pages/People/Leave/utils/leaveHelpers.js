@@ -116,7 +116,7 @@ export const formatDays = (
     return `${number}`;
   }
 
-  return number.toFixed(1);
+  return String(Number(number.toFixed(2)));
 };
 
 export const getLeaveType = (

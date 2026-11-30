@@ -1,3 +1,4 @@
+import EmployeeImport from '../EmployeeImport';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { getEmployees, getEmployeeMeta } from "../../../../services/employeeService";
 import EmployeeFilters, { EMPTY_FILTERS } from "./EmployeeFilters";
@@ -19,6 +20,8 @@ export default function EmployeesApp({ search = "" }) {
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  const [bankImportOpen, setBankImportOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const version = useRef(0);
@@ -64,7 +67,11 @@ export default function EmployeesApp({ search = "" }) {
 
   return (
     <section className="se-iva se-ema" aria-label="Mobile employees">
+      {importOpen && <EmployeeImport onClose={() => setImportOpen(false)} onImported={() => setRefresh(value => value + 1)} />}
+      {bankImportOpen && <EmployeeImport bankOnly onClose={() => setBankImportOpen(false)} onImported={() => setRefresh(value => value + 1)} />}
       <div className="se-iva-toolbar">
+        <button type="button" className="se-iva-secondary" onClick={() => setImportOpen(true)}>↑ Import Excel</button>
+            <button type="button" onClick={() => setBankImportOpen(true)}>Import bank details</button>
         <button type="button" className="se-iva-primary" onClick={() => { setSelected(""); setFormOpen(true); }}>+ Add employee</button>
         <button type="button" className="se-iva-secondary" onClick={() => setFiltersOpen(true)}>Filters{count ? ` (${count})` : ""}</button>
         <button type="button" className="se-iva-refresh" aria-label="Refresh employees" disabled={loading} onClick={() => { load(); loadMeta(); }}>↻</button>

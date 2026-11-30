@@ -45,6 +45,13 @@ export const DASHBOARD_APPS = [
     ],
   },
 
+  {
+    code: "INDUSTRY40", label: "4.0", shortLabel: "4.0", icon: "◈", module: "INDUSTRY40",
+    allowedRoles: ["SUPER_ADMIN", "ADMIN", "HEAD", "MANAGER"],
+    items: [{ code: "MACHINES", label: "Machine floor", icon: "◈", module: "INDUSTRY40",
+      path: "/dashboard?app=industry40&page=machines", section: "FACTORY INTELLIGENCE",
+      allowedRoles: ["SUPER_ADMIN", "ADMIN", "HEAD", "MANAGER"] }],
+  },
   /* =========================================================
      RECRUITMENT
   ========================================================= */
@@ -532,6 +539,17 @@ export const DASHBOARD_APPS = [
       /* =====================================================
    PAYROLL
 ===================================================== */
+
+{
+  code: "ADVANCE_MANAGEMENT",
+  label: "Advance Management",
+  icon: "₹",
+  path: "/dashboard?app=people&page=advances",
+  module: "PAYROLL",
+  section: "PAYROLL",
+  comingSoon: false,
+  allowedRoles: ["SUPER_ADMIN", "ADMIN", "HEAD", "MANAGER"],
+},
 
 {
   code:

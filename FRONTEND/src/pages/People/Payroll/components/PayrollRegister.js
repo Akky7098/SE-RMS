@@ -3,6 +3,8 @@ import React, {
   useState,
 } from "react";
 
+import { idOf } from "../utils/payrollHelpers";
+
 const money = (value) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -74,8 +76,14 @@ const overtimeText = (
   return `${mins}m`;
 };
 
+const departmentOf = record => idOf(record.employeeSnapshot?.departmentId) || idOf(record.employeeId?.department) || idOf(record.departmentId);
+
 const PayrollRegister = ({
   records = [],
+  departments = [],
+  departmentsLoading = false,
+  departmentError = "",
+  onRetryDepartments,
   loading = false,
   onOpenEmployee,
   filter = "ALL",
@@ -88,10 +96,13 @@ const PayrollRegister = ({
 
 
 
-  const normalizedRecords =
-    Array.isArray(records)
-      ? records
-      : [];
+  const [departmentId, setDepartmentId] = useState("");
+  const [designation, setDesignation] = useState("");
+  const departmentNames = useMemo(() => new Map(departments.map(item => [idOf(item), item.name])), [departments]);
+
+  const normalizedRecords = useMemo(() => Array.isArray(records) ? records : [], [records]);
+
+  const designations = useMemo(() => [...new Set(normalizedRecords.filter(record => !departmentId || (departmentId === "UNASSIGNED" ? !departmentOf(record) : departmentOf(record) === departmentId)).map(record => record.employeeSnapshot?.designation?.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [normalizedRecords, departmentId]);
 
   const filteredRecords =
     useMemo(() => {
@@ -131,6 +142,10 @@ const PayrollRegister = ({
             return false;
           }
 
+          if (departmentId && (departmentId === "UNASSIGNED" ? Boolean(departmentOf(record)) : departmentOf(record) !== departmentId)) return false;
+
+          if (designation && employee.designation?.trim() !== designation) return false;
+
           if (!term) {
             return true;
           }
@@ -140,6 +155,7 @@ const PayrollRegister = ({
             employee.employeeCode,
             employee.designation,
             employee.departmentName,
+            departmentNames.get(departmentOf(record)),
             record.status,
           ]
             .filter(Boolean)
@@ -153,6 +169,9 @@ const PayrollRegister = ({
       );
     }, [
       normalizedRecords,
+      departmentId,
+      designation,
+      departmentNames,
       search,
       filter,
     ]);
@@ -160,7 +179,7 @@ const PayrollRegister = ({
   const exceptionCount =
     useMemo(
       () =>
-        normalizedRecords.filter(
+        filteredRecords.filter(
           (record) =>
             Array.isArray(
               record.exceptions
@@ -169,7 +188,7 @@ const PayrollRegister = ({
               .exceptions
               .length > 0
         ).length,
-      [normalizedRecords]
+      [filteredRecords]
     );
 
   return (
@@ -191,6 +210,15 @@ const PayrollRegister = ({
         </div>
 
         <div className="se-payroll-register__tools">
+          <label className="se-payroll-department-filter"><span>Department</span><select aria-label="Filter by department" value={departmentId} disabled={departmentsLoading} onChange={event => { setDepartmentId(event.target.value); setDesignation(""); }}>
+            <option value="">{departmentsLoading ? "Loading departments…" : "All departments"}</option>
+            {[...departments].sort((a, b) => String(a.name).localeCompare(String(b.name))).map(item => <option key={idOf(item)} value={idOf(item)}>{item.name} ({normalizedRecords.filter(record => departmentOf(record) === idOf(item)).length})</option>)}
+            <option value="UNASSIGNED">No department assigned</option>
+          </select></label>
+          <label className="se-payroll-department-filter"><span>Designation</span><select aria-label="Filter by designation" value={designation} onChange={event => setDesignation(event.target.value)}>
+            <option value="">All designations</option>
+            {designations.map(value => <option key={value} value={value}>{value}</option>)}
+          </select></label>
           <div className="se-payroll-register__search">
             <span>
               ⌕
@@ -255,6 +283,8 @@ const PayrollRegister = ({
         </div>
       </div>
 
+      {departmentError && <div role="alert" className="se-payroll-filter-error">{departmentError} <button type="button" onClick={onRetryDepartments}>Retry</button></div>}
+      {(departmentId || designation || search || filter !== "ALL") && <div className="se-payroll-active-filters"><span>{departmentId ? departmentId === "UNASSIGNED" ? "No department assigned" : departmentNames.get(departmentId) : "All departments"}</span>{designation && <span>{designation}</span>}<button type="button" onClick={() => { setDepartmentId(""); setDesignation(""); setSearch(""); onFilterChange?.("ALL"); }}>Clear filters ×</button></div>}
       <div className="se-payroll-register__meta">
         <span>
           Showing{" "}
@@ -460,6 +490,7 @@ const PayrollRegister = ({
                                   </span>
                                 </>
                               )}
+                              {departmentNames.get(departmentOf(record)) && <span className="se-payroll-department-tag"> · {departmentNames.get(departmentOf(record))}</span>}
                             </small>
                           </span>
                         </div>

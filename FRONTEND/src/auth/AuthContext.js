@@ -162,11 +162,11 @@ export const AuthProvider = ({
           );
         }
 
+        // The requests above may have refreshed an expired access token.
         const token =
-          accessToken ||
           localStorage.getItem(
             STORAGE_KEYS.token
-          );
+          ) || accessToken;
 
         if (
           !token
@@ -411,18 +411,25 @@ export const AuthProvider = ({
         } catch (
           error
         ) {
-          clearStoredSession();
+          if (error?.response?.status === 401) {
+            clearStoredSession();
+          }
 
-          if (
-            mounted
-          ) {
-            setUser(
-              null
-            );
-
-            setAccess(
-              null
-            );
+          if (mounted) {
+            if (error?.response?.status === 401) {
+              setUser(null);
+              setAccess(null);
+            } else {
+              // Preserve the cached UI during offline/temporary server failure.
+              // Server-side authorization still protects every API request.
+              try {
+                setUser(JSON.parse(localStorage.getItem(STORAGE_KEYS.user) || 'null'));
+                setAccess(JSON.parse(localStorage.getItem(STORAGE_KEYS.access) || 'null'));
+              } catch {
+                setUser(null);
+                setAccess(null);
+              }
+            }
           }
         } finally {
           if (

@@ -1,8 +1,11 @@
+import EmployeeMasterDetails from '../EmployeeMasterDetails';
+import EmployeeBankDetails from '../EmployeeBankDetails';
+import ReportingManagerPicker from './ReportingManagerPicker';
 // Mobile form preserves the existing employee validation, ID suggestions and reporting hierarchy.
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createEmployee, getEmployeeById, getEmployeeMeta, updateEmployee } from "../../../../services/employeeService";
 import EmployeeOverlay from "./EmployeeOverlay";
-import { loadEmployeeChoices } from "./employeeAppData";
+import { loadEmployeeChoices, managerChoices } from "./employeeAppData";
 import "../../../Recruitment/Interviews/app/InterviewsApp.css";
 import "./EmployeesApp.css";
 const COMPANY_CONFIG = [{
@@ -221,62 +224,11 @@ export default function EmployeeFormApp({ employeeId, onClose, onSaved }) {
       };
     }).filter(item => Boolean(item?.value));
   }, [meta]);
-  const reportingManagers = useMemo(() => {
-    if (!form.companyCode || !form.orgUnitCode || !form.department) {
-      return [];
-    }
-    const currentEmployeeId = String(employeeId || "");
-    const getId = employee => String(employee?._id || employee?.id || "");
-    const getDepartmentId = employee => String(employee?.departmentId || employee?.department?._id || employee?.department?.id || employee?.department?.value || employee?.department?.code || employee?.department?.name || employee?.department || "");
-    const getReportsToId = employee => String(employee?.reportingManagerId || employee?.reportsTo?._id || employee?.reportsTo?.id || employee?.reportsTo || "");
-    const activeEmployees = (employees || []).filter(employee => {
-      const id = getId(employee);
-      if (!id) {
-        return false;
-      }
-      if (editing && id === currentEmployeeId) {
-        return false;
-      }
-      return employee?.status === "ACTIVE" || !employee?.status;
-    });
-    const sameDepartmentEmployees = activeEmployees.filter(employee => {
-      const companyMatches = normalise(employee?.companyCode) === normalise(form.companyCode);
-      const orgMatches = normalise(employee?.orgUnitCode) === normalise(form.orgUnitCode);
-      const departmentMatches = getDepartmentId(employee) === String(form.department);
-      return companyMatches && orgMatches && departmentMatches;
-    });
-    const employeeMap = new Map();
-    activeEmployees.forEach(employee => {
-      const id = getId(employee);
-      if (id) {
-        employeeMap.set(id, employee);
-      }
-    });
-    const candidateMap = new Map();
-    sameDepartmentEmployees.forEach(employee => {
-      const id = getId(employee);
-      if (id) {
-        candidateMap.set(id, employee);
-      }
-    });
-    sameDepartmentEmployees.forEach(employee => {
-      let managerId = getReportsToId(employee);
-      const visited = new Set();
-      while (managerId && !visited.has(managerId)) {
-        visited.add(managerId);
-        const manager = employeeMap.get(managerId);
-        if (!manager) {
-          break;
-        }
-        const managerEmployeeId = getId(manager);
-        if (managerEmployeeId && !(editing && managerEmployeeId === currentEmployeeId)) {
-          candidateMap.set(managerEmployeeId, manager);
-        }
-        managerId = getReportsToId(manager);
-      }
-    });
-    return Array.from(candidateMap.values()).sort((a, b) => String(a?.fullName || "").localeCompare(String(b?.fullName || "")));
-  }, [employees, employeeId, editing, form.companyCode, form.orgUnitCode, form.department]);
+  const reportingManagers = useMemo(
+    () => managerChoices(employees, employeeId, form.companyCode, form.department, form.orgUnitCode),
+    [employees, employeeId, form.companyCode, form.department, form.orgUnitCode]
+  );
+
   const suggestedEmployeeCode = useMemo(() => generateNextCode(employees, form.companyCode), [employees, form.companyCode]);
   const update = (key, value) => {
     setForm(previous => ({
@@ -305,9 +257,7 @@ export default function EmployeeFormApp({ employeeId, onClose, onSaved }) {
     const value = event.target.value;
     setForm(previous => ({
       ...previous,
-      orgUnitCode: value,
-      department: "",
-      reportsTo: ""
+      orgUnitCode: value
     }));
     setError("");
   };
@@ -426,6 +376,8 @@ export default function EmployeeFormApp({ employeeId, onClose, onSaved }) {
         <form className="se-ema-form" onSubmit={submit} noValidate>
           <fieldset className="se-ema-form-content" disabled={saving}>
             {error && <div className="se-ema-error" role="alert" tabIndex={-1} ref={errorRef}>{error}</div>}
+            {editing && <EmployeeBankDetails employeeId={employeeId} />}
+            {employeeId && <EmployeeMasterDetails employeeId={employeeId} editable onSaved={data => setForm(previous => ({ ...previous, workLocation: data.workLocation, workUnit: data.workUnit }))} />}
             <p className="se-ema-required">* Required fields</p>
             <section className="se-ema-form-section"><h2>Employee identity</h2>
               <Field label="Full name *"><input value={form.fullName} onChange={event => update("fullName", event.target.value)} maxLength={120} placeholder="Employee full name" autoComplete="name" /></Field>
@@ -450,12 +402,7 @@ export default function EmployeeFormApp({ employeeId, onClose, onSaved }) {
                 {departments.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
               </select></Field>
               <Field label="Designation *"><input value={form.designation} onChange={event => update("designation", event.target.value)} maxLength={120} placeholder="e.g. Machine Operator" /></Field>
-              <Field label="Reporting manager" hint={form.department && !reportingManagers.length ? "No manager found in this department hierarchy." : ""}>
-                <select value={form.reportsTo} disabled={!form.companyCode || !form.orgUnitCode || !form.department} onChange={event => update("reportsTo", event.target.value)}>
-                  <option value="">{!form.department ? "Choose department first" : "No manager assigned"}</option>
-                  {reportingManagers.map(item => <option key={item._id || item.id} value={item._id || item.id}>{item.fullName}{item.employeeCode ? ` · ${item.employeeCode}` : ""}</option>)}
-                </select>
-              </Field>
+              <ReportingManagerPicker options={reportingManagers} selected={employees.find(item => String(item._id || item.id) === String(form.reportsTo))} value={form.reportsTo} onChange={value => update('reportsTo', value)} disabled={!form.companyCode || !form.orgUnitCode || !form.department} />
             </section>
             <section className="se-ema-form-section"><h2>Contact details</h2>
               <Field label="Mobile number"><input type="tel" inputMode="numeric" maxLength={10} value={form.mobileNumber} onChange={event => update("mobileNumber", digits(event.target.value, 10))} autoComplete="tel-national" placeholder="10 digit mobile number" /></Field>

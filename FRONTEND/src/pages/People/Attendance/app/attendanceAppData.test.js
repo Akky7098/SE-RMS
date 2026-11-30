@@ -50,3 +50,29 @@ test("management scope follows the backend access map and legacy admin fallback"
   expect(mobileAttendanceAccess({ role: "EMPLOYEE" }, { accessMap: { ATTENDANCE: { VIEW: "SELF" } } }).canViewRegister).toBe(false);
   expect(mobileAttendanceAccess({ role: "MANAGER" }).canViewLocationHistory).toBe(false);
 });
+
+test('Sunday paid status is Present with no punch, once, and excludes future Sundays', () => {
+  const { presenceLabel, countsAsPresent, dayStatus } = require('./attendanceAppData');
+  const sunday = { businessDate: '2026-11-01', presenceStatus: 'ABSENT', synthetic: true, noAttendanceRecord: true };
+  expect(presenceLabel(sunday, '2026-11-01', '2026-11-01')).toBe('Present');
+  expect(presenceLabel(null, '2026-11-01', '2026-11-01')).toBe('Present');
+  expect(countsAsPresent(sunday, '2026-11-01', '2026-11-01')).toBe(true);
+  expect(countsAsPresent(null, '2026-11-08', '2026-11-01')).toBe(false);
+  expect(dayStatus(sunday, '2026-11-01', '2026-11-01')).toBe('Not marked');
+  expect(presenceLabel(null, '2026-11-02', '2026-11-02')).toBe('No record');
+});
+
+test('monthly register loads early dates beyond misleading page totals and keeps punches over repeated Sunday credits',async()=>{
+ const pageRows=(prefix,date)=>Array.from({length:500},(_,i)=>({_id:`${prefix}${i}`,employeeId:`${prefix}${i}`,businessDate:date,presenceStatus:'PRESENT',firstInAt:`${date}T03:30:00Z`}));
+ const early={employeeId:'gaurav',employeeName:'Gaurav',businessDate:'2026-10-01',presenceStatus:'PRESENT',firstInAt:'2026-10-01T03:30:00Z'};
+ const credit={employeeId:'gaurav',businessDate:'2026-10-04',synthetic:true,noAttendanceRecord:true,sundayCredit:true,presenceStatus:'WEEK_OFF'};
+ getAttendance.mockResolvedValueOnce({items:[...pageRows('late','2026-10-31'),credit],pagination:{pages:1}})
+ .mockResolvedValueOnce({items:[...pageRows('middle','2026-10-15'),credit],pagination:{pages:1}})
+ .mockResolvedValueOnce({items:[early,credit],pagination:{pages:1}});
+ const result=await loadAttendanceRange({from:'2026-10-01',to:'2026-10-31'});
+ const {groupRegister}=require('../components/AttendanceRangeRegister');
+ const row=groupRegister(result.records,['2026-10-01','2026-10-04']).find(person=>person.key==='gaurav');
+ expect(row.days.get('2026-10-01')).toEqual(early);
+ expect(row.days.size).toBe(2);
+ expect(getAttendance).toHaveBeenLastCalledWith(expect.objectContaining({page:3}));
+});

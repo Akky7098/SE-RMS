@@ -57,3 +57,21 @@ test("optional demo apply preview", () => {
   fs.mkdirSync(process.env.LEAVE_PREVIEW_DIR, { recursive: true });
   fs.writeFileSync(path.join(process.env.LEAVE_PREVIEW_DIR, "apply.html"), `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}${css}</style></head><body><main class="se-lva">${container.innerHTML}</main></body></html>`);
 });
+
+
+test("mobile shows zero-balance guidance and prevents review", () => {
+  render(<LeaveApplyApp types={types} balances={[{ leaveTypeId: { _id: "cl" }, available: 0 }]} balanceYear={2026} onClose={jest.fn()} onSaved={saved} />);
+  fill();
+  expect(screen.getByRole("status")).toHaveTextContent("No leave available yet");
+  expect(screen.getByRole("button", { name: "Review leave →" })).toBeDisabled();
+  expect(applyLeave).not.toHaveBeenCalled();
+});
+
+test("a cross-year policy checks January against its period balance", () => {
+  render(<LeaveApplyApp types={types} balances={[{ leaveTypeId: { _id: "cl" }, available: 0, attendanceAccrual: { planId: "HR_STANDARD", method: "ALLOCATION", startsOn: "2026-10-01", endsOn: "2027-09-30" } }]} balanceYear={2026} onClose={jest.fn()} onSaved={saved} />);
+  fill();
+  fireEvent.change(screen.getByLabelText("From date"), { target: { value: "2027-01-04" } });
+  fireEvent.change(screen.getByLabelText("To date"), { target: { value: "2027-01-04" } });
+  expect(screen.getByRole("status")).toHaveTextContent("No leave available yet");
+  expect(screen.getByRole("button", { name: "Review leave →" })).toBeDisabled();
+});

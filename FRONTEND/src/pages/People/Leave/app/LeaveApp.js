@@ -1,7 +1,9 @@
+import LeaveSettingsButton from "../components/LeaveSettings";
+import LeaveBalanceCard from "../components/LeaveBalanceCard";
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../../../auth/AuthContext";
 import { getLeaveErrorMessage, getLeaveRegister, getMyLeaveDashboard, getPendingLeaveApprovals } from "../../../../services/leaveService";
-import { formatDays, formatLeaveDateShort, getAvailableBalance, getBalanceType, getEmployeeName, getLeaveTypeName } from "../utils/leaveHelpers";
+import { formatDays, formatLeaveDateShort, getBalanceType, getEmployeeName, getLeaveTypeName } from "../utils/leaveHelpers";
 import { filterRequests, idOf, leaveAccess, statuses, tone } from "./leaveAppData";
 import LeaveApplyApp from "./LeaveApplyApp";
 import LeaveRequestApp from "./LeaveRequestApp";
@@ -76,6 +78,7 @@ export default function LeaveApp({ search = "" }) {
       {notice && <div role="status" className="se-lva-success">✓ {notice}<button type="button" aria-label="Dismiss notification" onClick={() => setNotice("")}>×</button></div>}
       <div className="se-lva-toolbar">
         {tab !== "approvals" ? <label className="se-lva-year">Year<select value={year} onChange={event => setYear(Number(event.target.value))}>{Array.from({ length: 8 }, (_, index) => currentYear + 1 - index).map(value => <option key={value} value={value}>{value}</option>)}</select></label> : <h2>Waiting for your review</h2>}
+        <LeaveSettingsButton className="se-lva-secondary" onChanged={() => setVersion(value => value + 1)} />
         <button type="button" className="se-lva-secondary" disabled={loading || listLoading} onClick={() => setVersion(value => value + 1)}>↻ Refresh</button>
       </div>
       {tab === "mine" && <>
@@ -84,7 +87,7 @@ export default function LeaveApp({ search = "" }) {
           <div className="se-lva-heading"><h2>Available leave</h2><span>{year}</span></div>
           <div className="se-lva-balances">{self.balances.map(balance => {
             const type = balanceType(balance);
-            return <article key={balance._id || idOf(getBalanceType(balance))} className="se-lva-balance"><span>{type.code || "Leave"}</span><strong>{formatDays(getAvailableBalance(balance))}<small> days left</small></strong><h3>{type.name || "Leave balance"}</h3><p>{formatDays(balance.used)} used · {formatDays(balance.pending)} waiting</p></article>;
+            return <LeaveBalanceCard key={balance._id || idOf(getBalanceType(balance))} balance={{ ...balance, displayCode: type.code, displayName: type.name }} />;
           })}</div>
           {!self.balances.length && <p className="se-lva-note">No leave balance has been assigned for {year}. Available leave types can still be checked when applying.</p>}
         </>}

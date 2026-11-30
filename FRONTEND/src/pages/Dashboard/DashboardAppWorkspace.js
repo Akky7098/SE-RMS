@@ -1,10 +1,12 @@
 import React, { lazy, Suspense } from "react";
 
+const Industry40 = lazy(() => import("../Industry40/Industry40Page"));
 const EmployeeList = lazy(() => import("../People/Employees/app/EmployeesApp"));
 const Onboarding = lazy(() => import("../People/Onboarding/OnboardingListPage"));
 const Attendance = lazy(() => import("../People/Attendance/app/AttendanceApp"));
 const Leave = lazy(() => import("../People/Leave/app/LeaveApp"));
 const Shifts = lazy(() => import("../People/Attendance/Shift/app/ShiftApp"));
+const Advances = lazy(() => import("../People/Advance/AdvancePage"));
 const Payroll = lazy(() => import("../People/Payroll/app/PayrollApp"));
 const ManpowerApp = lazy(() => import("../Recruitment/Manpower/app/ManpowerApp"));
 const HiringQueueApp = lazy(() => import("../Recruitment/Hiring/app/HiringQueueApp"));
@@ -25,6 +27,7 @@ const peopleScreens = {
   attendance: Attendance,
   leave: Leave,
   shifts: Shifts,
+  advances: Advances,
   payroll: Payroll,
 };
 
@@ -66,7 +69,7 @@ const recruitmentScreens = {
 };
 
 export default function DashboardAppWorkspace({ app, page, search }) {
-  const Screen = app === "RECRUITMENT"
+  const Screen = app === "INDUSTRY40" ? Industry40 : app === "RECRUITMENT"
     ? recruitmentScreens[page] || Recruitment
     : peopleScreens[page];
 

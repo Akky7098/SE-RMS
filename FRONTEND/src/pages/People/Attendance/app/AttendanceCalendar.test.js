@@ -3,6 +3,24 @@ import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import AttendanceCalendar from "./AttendanceCalendar";
 
+test('Sunday credits appear in mobile Present total once without recolouring days or counting future Sundays', () => {
+  const { container } = render(<AttendanceCalendar personal month="2026-10" today="2026-10-16" records={[
+    { businessDate: '2026-10-04', presenceStatus: 'PRESENT' },
+    { businessDate: '2026-10-05', presenceStatus: 'PRESENT' },
+    { businessDate: '2026-10-11', presenceStatus: 'ABSENT' },
+  ]} onMonth={() => {}} onDay={() => {}} />);
+  expect(container.querySelector('.se-ata-month-stats strong')).toHaveTextContent('3');
+  expect(screen.getByRole('button', { name: '2026-10-04: Present' })).toHaveClass('present');
+  expect(screen.getByRole('button', { name: '2026-10-11: Absent' })).toHaveClass('absent');
+  expect(screen.getByRole('button', { name: '2026-10-18: Sunday' })).toHaveClass('personal-off');
+});
+
+test('mobile Present total includes Sundays even with no attendance records', () => {
+  const { container } = render(<AttendanceCalendar personal month="2026-10" today="2026-10-31" records={[]} onMonth={() => {}} onDay={() => {}} />);
+  expect(container.querySelector('.se-ata-month-stats strong')).toHaveTextContent('4');
+  expect(screen.getByRole('button', { name: '2026-10-04: Sunday' })).toHaveClass('personal-off');
+});
+
 test("calendar gives each recorded attendance status a distinct colour class", () => {
   const statuses = ["PRESENT", "ABSENT", "ON_LEAVE", "HALF_DAY", "WEEK_OFF", "HOLIDAY"];
   const tones = ["present", "absent", "leave", "half", "off", "holiday"];
@@ -27,4 +45,12 @@ test("personal calendar shows missing attendance red, Sundays white and future w
   expect(screen.getByRole("button", { name: "2026-10-18: Sunday" })).toHaveClass("personal-off");
   expect(screen.getByRole("button", { name: "2026-10-17: Upcoming" })).toHaveClass("unknown");
   expect(screen.getByRole("button", { name: "2026-10-04: Present" })).toHaveClass("present");
+});
+
+test('mobile paid Present total includes holiday credit without a physical check-in', () => {
+  const { container } = render(<AttendanceCalendar personal month="2026-10" today="2026-10-03" records={[
+    { businessDate: '2026-10-02', presenceStatus: 'HOLIDAY', holidayCredit: true, synthetic: true, noAttendanceRecord: true },
+  ]} onMonth={() => {}} onDay={() => {}} />);
+  expect(container.querySelector('.se-ata-month-stats strong')).toHaveTextContent('1');
+  expect(screen.getByRole('button', { name: '2026-10-02: Holiday' })).toHaveClass('holiday');
 });

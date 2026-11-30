@@ -1,0 +1,16 @@
+.se-leave-earned{box-sizing:border-box;min-width:0;margin-top:18px;padding:18px 0 0;border-top:1px solid #e4ebe8;color:#23443c;font-family:inherit;text-align:left}
+.se-leave-earned-summary{display:flex;align-items:center;gap:32px;flex-wrap:wrap}
+.se-leave-earned-summary>div{min-width:0}
+.se-leave-earned-summary>div>span{display:block;color:#6b7974;font-size:12px;font-weight:500;line-height:1.4}
+.se-leave-earned-summary strong{display:block;margin-top:5px;font-size:24px;font-weight:650;line-height:1.3;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
+.se-leave-earned-summary strong small{font-size:13px;font-weight:400;letter-spacing:0;white-space:nowrap;color:#6b7974}
+.se-leave-earned-period{margin-left:auto;color:#6b7974;font-size:12px;white-space:nowrap}
+.se-leave-earned-track{height:6px;margin:16px 0;background:#e7eeea;border-radius:8px;overflow:hidden}
+.se-leave-earned-track>span{display:block;height:100%;background:#37816c;border-radius:8px}
+.se-leave-earned-bottom{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.se-leave-earned-milestones{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.se-leave-earned-milestones>span{display:flex;gap:6px;align-items:center;padding:5px 9px;background:#f3f6f4;border-radius:6px;font-size:11px;line-height:1.3;color:#65756e}
+.se-leave-earned-milestones strong{font-weight:650;color:#3b544b;font-variant-numeric:tabular-nums}
+.se-leave-earned-milestones>span.is-earned{background:#e6f3eb;color:#276d50}
+.se-leave-earned-next{color:#587166;font-size:12px;font-weight:500;line-height:1.5}
+@media(max-width:480px){.se-leave-earned-summary{gap:20px}.se-leave-earned-summary strong{font-size:22px}.se-leave-earned-period{width:100%;margin-left:0}.se-leave-earned-bottom{gap:10px}}

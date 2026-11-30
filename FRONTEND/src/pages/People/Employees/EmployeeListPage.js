@@ -1,3 +1,4 @@
+import EmployeeImport from './EmployeeImport';
 import React, {
   useCallback,
   useEffect,
@@ -197,6 +198,9 @@ function EmployeeListPage() {
   /* =====================================================
      LOAD EMPLOYEES
   ===================================================== */
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [bankImportOpen, setBankImportOpen] = useState(false);
 
   const load =
     useCallback(
@@ -515,6 +519,8 @@ function EmployeeListPage() {
 
             </div>
 
+            <button type="button" className="employees-create-button" onClick={() => setImportOpen(true)}>↑ Import Excel</button>
+            <button type="button" onClick={() => setBankImportOpen(true)}>Import bank details</button>
             <button
               type="button"
               className="employees-create-button"
@@ -1272,6 +1278,8 @@ function EmployeeListPage() {
 
       </section>
 
+      {importOpen && <EmployeeImport onClose={() => setImportOpen(false)} onImported={load} />}
+      {bankImportOpen && <EmployeeImport bankOnly onClose={() => setBankImportOpen(false)} onImported={load} />}
     </div>
   );
 }

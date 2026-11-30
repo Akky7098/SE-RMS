@@ -1,3 +1,5 @@
+import { getActiveDepartments } from "../../../services/departmentService";
+import { loadEmployeeChoices } from "../Employees/app/employeeAppData";
 import React, {
   useCallback,
   useEffect,
@@ -15,7 +17,6 @@ import {
 
 import {
   downloadMonthlyAttendance,
-  getAttendance,
   getMyAttendance,
   startWebAttendance,
   stopWebAttendance,
@@ -26,8 +27,11 @@ import AttendanceDetailsDrawer from "./components/AttendanceDetailsDrawer";
 import AttendanceFilters from "./components/AttendanceFilters";
 
 import AttendanceRegister from "./components/AttendanceRegister";
+import AttendanceRangeRegister, { withRegisterRoster } from "./components/AttendanceRangeRegister";
 
 import AttendanceSummary from "./components/AttendanceSummary";
+import AttendanceHistoryWeb from "./components/AttendanceHistoryWeb";
+import AttendanceHolidaySettings from "./components/AttendanceHolidaySettings";
 
 import MyAttendanceCard from "./components/MyAttendanceCard";
 
@@ -41,9 +45,15 @@ import {
   rangeLabel,
   todayKey,
   weekRange,
+  isPresentCredit,
 } from "./utils/attendanceHelpers";
 
+import { createPortal } from "react-dom";
+import { loadAttendanceRange } from "./app/attendanceAppData";
+
 import "./Attendance.css";
+import "./components/AttendanceHistoryWeb.css";
+import { webHistoryStatus } from "./utils/webHistory";
 
 /* =========================================================
    RESPONSE RECORDS
@@ -57,45 +67,6 @@ const recordsOf = (
     result?.records ||
     []
   );
-};
-
-const biometricRecordsOf = (result) => {
-  const biometric =
-    result?.biometric;
-
-  if (
-    Array.isArray(
-      biometric?.unmapped
-    )
-  ) {
-    return biometric.unmapped;
-  }
-
-  if (
-    Array.isArray(
-      biometric?.items
-    )
-  ) {
-    return biometric.items;
-  }
-
-  if (
-    Array.isArray(
-      result?.unmapped?.items
-    )
-  ) {
-    return result.unmapped.items;
-  }
-
-  if (
-    Array.isArray(
-      result?.biometricItems
-    )
-  ) {
-    return result.biometricItems;
-  }
-
-  return [];
 };
 
 const normalizeBiometricRegisterRecord = (
@@ -233,42 +204,6 @@ const normalizeBiometricRegisterRecord = (
         )
       ),
   };
-};
-
-const mergeUniqueAttendanceRecords = (
-  mapped = [],
-  biometric = []
-) => {
-  const output =
-    new Map();
-
-  [
-    ...mapped,
-    ...biometric,
-  ].forEach(
-    (
-      record
-    ) => {
-      const key =
-        record?._id ||
-        `${record?.employeeId || record?.biometricCode || record?.employeeCode || "worker"}-${record?.businessDate || record?.date || "day"}-${record?.attendanceDeviceId || record?.deviceCode || ""}`;
-
-      if (
-        !output.has(
-          key
-        )
-      ) {
-        output.set(
-          key,
-          record
-        );
-      }
-    }
-  );
-
-  return [
-    ...output.values(),
-  ];
 };
 
 /* =========================================================
@@ -900,6 +835,8 @@ const CALENDAR_STATUS_META = {
     className: "no-checkout",
   },
 
+  UPCOMING: { label: "Upcoming", className: "upcoming" },
+
   NOT_MARKED: {
     label: "No record",
     className: "not-marked",
@@ -923,42 +860,47 @@ const calendarDateKey = (
   );
 };
 
-const calendarStatusOf = (
-  record
-) => {
-  if (
-    !record
-  ) {
-    return "NOT_MARKED";
-  }
-
-  if (
-    record?.missingCheckOut ||
-    (
-      (
-        record?.firstInAt ||
-        record?.firstIn?.time
-      ) &&
-      !(
-        record?.lastOutAt ||
-        record?.lastOut?.time
-      )
-    )
-  ) {
-    return "NO_CHECKOUT";
-  }
-
-  return (
-    record?.presenceStatus ||
-    "NOT_MARKED"
-  );
-};
-
-function PersonalAttendanceCalendar({
-  records = [],
+export function PersonalAttendanceCalendar({
+  records: rangeRecords = [],
   from,
   to,
+  refreshing = false,
+  month, onMonthChange, onDaySelect, selectedDate, suppliedRecords = false, externalLoading = false, inlineDetails = false,
 }) {
+  const [loadedRecords, setCalendarRecords] = useState([]);
+  const records = suppliedRecords ? rangeRecords : loadedRecords;
+  const [localMonth, setLocalMonth] = useState(() => (from || todayKey()).slice(0, 7));
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarError, setCalendarError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const visibleMonth = month || localMonth;
+  const changeMonth = value => { if (onMonthChange) onMonthChange(value); else setLocalMonth(value); };
+  const moveMonth = offset => { const [year, number] = visibleMonth.split('-').map(Number); changeMonth(new Date(Date.UTC(year, number - 1 + offset, 1)).toISOString().slice(0, 7)); };
+  const busy = suppliedRecords ? externalLoading : calendarLoading;
+
+  useEffect(() => {
+    if (suppliedRecords) return undefined;
+    let current = true;
+    setCalendarLoading(true);
+    setCalendarError("");
+    setSelectedCalendarDay(null);
+    const bounds = monthRange(`${visibleMonth}-01`);
+    loadAttendanceRange(bounds, true)
+      .then(result => {
+        if (current) setCalendarRecords(result.records);
+      })
+      .catch(error => {
+        if (current) {
+          setCalendarRecords([]);
+          setCalendarError(error?.response?.data?.message || error.message || "Calendar could not be loaded.");
+        }
+      })
+      .finally(() => {
+        if (current) setCalendarLoading(false);
+      });
+    return () => { current = false; };
+  }, [visibleMonth, rangeRecords, refreshing, retry, suppliedRecords]);
+
 
     /* =========================================================
      SELECTED CALENDAR DAY
@@ -969,24 +911,47 @@ function PersonalAttendanceCalendar({
     setSelectedCalendarDay,
   ] = useState(null);
   
-  const today = useMemo(
-    () => todayKey(),
-    []
-  );
+  useEffect(() => {
+    if (!selectedCalendarDay) return undefined;
+    const previousFocus = document.activeElement;
+    const onKeyDown = event => {
+      if (event.key === "Escape") setSelectedCalendarDay(null);
+      if (event.key === "Tab") {
+        const dialog = document.querySelector(".se-att-calendar-modal");
+        const controls = dialog?.querySelectorAll("button, a[href], input, select, textarea, [tabindex='0']");
+        if (!controls?.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      }
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+    document.querySelector(".se-att-calendar-modal-close")?.focus();
+    return () => {
+      document.body.style.overflow = overflow;
+      document.removeEventListener("keydown", onKeyDown);
+      previousFocus?.focus?.();
+    };
+  }, [selectedCalendarDay]);
+
+  const [today, setCalendarToday] = useState(todayKey);
+  useEffect(() => { const timer = window.setInterval(() => setCalendarToday(todayKey()), 60000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => setSelectedCalendarDay(null), [visibleMonth]);
 
   /* =========================================================
      CALENDAR MONTH
 
      IMPORTANT:
-     History filters can still be Today / Week / Month / Custom,
-     but the calendar ALWAYS renders the complete month.
-
-     We use "from" only to decide which month should be visible.
+     History owns its month independently of other workspace filters.
+     "from" only seeds the initial standalone calendar month.
   ========================================================= */
 
   const calendarMonth = useMemo(() => {
     const sourceDate =
-      from || today;
+      `${visibleMonth}-01`;
 
     const parsed =
       new Date(
@@ -1029,8 +994,7 @@ function PersonalAttendanceCalendar({
       ),
     };
   }, [
-    from,
-    today,
+    visibleMonth,
   ]);
 
 
@@ -1216,22 +1180,7 @@ function PersonalAttendanceCalendar({
           key
         ) || null;
 
-      let status =
-        calendarStatusOf(
-          record
-        );
-
-      /*
-       * Sunday without attendance record
-       * = Week Off.
-       */
-      if (
-        !record &&
-        weekday === "Sun"
-      ) {
-        status =
-          "WEEK_OFF";
-      }
+      const status = webHistoryStatus(record, key, today);
 
       const meta =
         CALENDAR_STATUS_META[
@@ -1263,10 +1212,7 @@ function PersonalAttendanceCalendar({
 
         isSelectedRange:
           Boolean(
-            from &&
-            to &&
-            key >= from &&
-            key <= to
+            selectedDate && key === selectedDate
           ),
       });
     }
@@ -1300,8 +1246,7 @@ function PersonalAttendanceCalendar({
     calendarMonth,
     recordsByDate,
     today,
-    from,
-    to,
+    selectedDate,
   ]);
 
 
@@ -1325,9 +1270,13 @@ function PersonalAttendanceCalendar({
           return;
         }
 
+        if (cell.key > today) return;
+        if (isPresentCredit(cell.record, cell.key, today)) {
+          result.present += 1;
+          return;
+        }
         if (
-          cell.status ===
-          "PRESENT"
+          ["PRESENT", "NO_CHECKOUT"].includes(cell.status)
         ) {
           result.present += 1;
         }
@@ -1351,6 +1300,7 @@ function PersonalAttendanceCalendar({
     return result;
   }, [
     calendarCells,
+    today,
   ]);
 
 
@@ -1372,17 +1322,24 @@ function PersonalAttendanceCalendar({
           </h3>
 
           <p>
-            Your attendance at a glance
+            Monthly attendance record
           </p>
 
         </div>
 
 
+        <div className="se-att-calendar-navigation" aria-label="Calendar month navigation">
+          <button type="button" aria-label="Previous month" onClick={() => moveMonth(-1)}>‹</button>
+          <input aria-label="Calendar month" type="month" value={visibleMonth} onChange={event => event.target.value && changeMonth(event.target.value)} />
+          <button type="button" aria-label="Next month" onClick={() => moveMonth(1)}>›</button>
+          <button type="button" onClick={() => changeMonth(today.slice(0, 7))}>This month</button>
+        </div>
+
         <div className="se-att-calendar-summary">
 
           <div className="se-att-calendar-summary-item se-att-calendar-summary-item--present">
             <strong>
-              {monthSummary.present}
+              {busy || calendarError ? "—" : monthSummary.present}
             </strong>
 
             <span>
@@ -1393,7 +1350,7 @@ function PersonalAttendanceCalendar({
 
           <div className="se-att-calendar-summary-item se-att-calendar-summary-item--absent">
             <strong>
-              {monthSummary.absent}
+              {busy || calendarError ? "—" : monthSummary.absent}
             </strong>
 
             <span>
@@ -1404,7 +1361,7 @@ function PersonalAttendanceCalendar({
 
           <div className="se-att-calendar-summary-item se-att-calendar-summary-item--leave">
             <strong>
-              {monthSummary.leave}
+              {busy || calendarError ? "—" : monthSummary.leave}
             </strong>
 
             <span>
@@ -1416,6 +1373,14 @@ function PersonalAttendanceCalendar({
 
       </div>
 
+
+      {busy ? <p role="status">Loading monthly attendance…</p> : null}
+      {calendarError ? (
+        <div role="alert">
+          <p>{calendarError}</p>
+          <button type="button" onClick={() => setRetry(value => value + 1)}>Retry calendar</button>
+        </div>
+      ) : null}
 
       {/* WEEKDAY HEADER */}
 
@@ -1444,7 +1409,7 @@ function PersonalAttendanceCalendar({
 
       {/* FULL MONTH */}
 
-      <div className="se-att-calendar-grid">
+      <div className="se-att-calendar-grid" aria-busy={busy} style={busy || calendarError ? { visibility: "hidden" } : undefined}>
 
         {calendarCells.map(
           (cell) => {
@@ -1499,9 +1464,11 @@ function PersonalAttendanceCalendar({
     ]
       .filter(Boolean)
       .join(" ")}
+    disabled={busy || Boolean(calendarError)}
+    aria-label={`${cell.key} · ${meta.label} · View attendance details`}
     title={`${cell.key} · ${meta.label}`}
     onClick={() =>
-      setSelectedCalendarDay(cell)
+      { if (!inlineDetails) setSelectedCalendarDay(cell); onDaySelect?.(cell.key); }
     }
   >
 
@@ -1551,9 +1518,7 @@ function PersonalAttendanceCalendar({
         </span>
       ) : (
         <span className="se-att-calendar-round-mark">
-          {cell.status === "WEEK_OFF"
-            ? "W"
-            : "•"}
+          {cell.status === "WEEK_OFF" ? "W" : cell.status === "ABSENT" ? "×" : "—"}
         </span>
       )}
     </div>
@@ -1568,7 +1533,7 @@ function PersonalAttendanceCalendar({
 
       {/* LEGEND */}
 
-      <div className="se-att-calendar-legend">
+      <div className="se-att-calendar-legend"><span><i className="se-att-calendar-legend-dot se-att-calendar-legend-dot--upcoming" />Upcoming</span>
 
         <span>
           <i className="se-att-calendar-legend-dot se-att-calendar-legend-dot--present" />
@@ -1684,7 +1649,7 @@ function PersonalAttendanceCalendar({
               )
             : selectedCalendarDay.key;
 
-        return (
+        return createPortal(
           <div
             className="se-att-calendar-modal-backdrop"
             role="presentation"
@@ -2009,7 +1974,8 @@ function PersonalAttendanceCalendar({
 
             </div>
 
-          </div>
+          </div>,
+          document.body
         );
       })() : null}
 
@@ -2098,6 +2064,9 @@ function AttendancePage() {
     useState(
       initialRange.to
     );
+
+  const [exporting, setExporting] = useState('');
+  const useDateRegister = rangeType !== "TODAY" && !(from === today && to === today);
 
   /* =====================================================
      MAIN WORKSPACE
@@ -2251,6 +2220,27 @@ const [
       ""
     );
 
+  const [designation, setDesignation] = useState("");
+  const [departmentCatalog, setDepartmentCatalog] = useState([]);
+  const [employeeCatalog, setEmployeeCatalog] = useState([]);
+  useEffect(() => {
+    if (!access.canViewRegister) return undefined;
+    let cancelled = false;
+    Promise.allSettled([getActiveDepartments(), loadEmployeeChoices()]).then(([departmentsResult, employeesResult]) => {
+      if (cancelled) return;
+      if (departmentsResult.status === "fulfilled") setDepartmentCatalog(departmentsResult.value || []);
+      if (employeesResult.status === "fulfilled") setEmployeeCatalog(employeesResult.value || []);
+    });
+    return () => { cancelled = true; };
+  }, [access.canViewRegister]);
+  const employeeFilterMap = useMemo(() => new Map(employeeCatalog.map(item => [String(item._id || item.id), item])), [employeeCatalog]);
+  const employeeCodeFilterMap = useMemo(() => new Map(employeeCatalog.map(item => [String(item.employeeCode || ""), item])), [employeeCatalog]);
+  const filterEmployee = useCallback(record => employeeFilterMap.get(String(record.employeeId?._id || record.employeeId || "")) || employeeCodeFilterMap.get(String(record.employeeCode || "")), [employeeFilterMap, employeeCodeFilterMap]);
+  const designationOptions = useMemo(() => [...new Set([
+    ...employeeCatalog.filter(item => !department || String(item.department?._id || item.department || item.departmentId || "") === department).map(item => item.designation),
+    ...records.map(item => item.designationName || item.designation),
+  ].filter(value => typeof value === "string" && value.trim()))].sort((a, b) => a.localeCompare(b)), [employeeCatalog, records, department]);
+
   const [
     office,
     setOffice,
@@ -2394,84 +2384,20 @@ const [
       async (
         query
       ) => {
-        /*
-         * IMPORTANT:
-         * The management register must request includeUnmapped=true.
-         *
-         * Mapped ERP attendance lives in result.items.
-         * Unmapped eSSL workers are returned separately by the backend in
-         * result.biometric.items. They are worker/day register rows already;
-         * the browser must NOT render the 25K raw punch documents.
-         */
-        const first =
-          await getAttendance({
-            ...query,
-
-            includeUnmapped:
-              true,
-
-            page:
-              1,
-
-            limit:
-              500,
+        // Share mobile's complete pagination: API totals may include virtual
+        // credits, but never describe the full stored attendance range reliably.
+        const result = await loadAttendanceRange(query);
+        if (result.truncated) throw new Error("Some attendance data could not be loaded. Narrow the date range and refresh before reviewing absence.");
+        const merged = result.records.map(record => record.isBiometricOnly
+          ? normalizeBiometricRegisterRecord(record) : record);
+        if (query.from && query.to && query.from !== query.to) {
+          const roster = await loadAttendanceRange({
+            from:query.from, to:query.from,
+            departmentId:query.departmentId, officeId:query.officeId,
           });
-
-        let mapped = [
-          ...recordsOf(
-            first
-          ),
-        ];
-
-        /*
-         * Biometric rows are read once from page 1 so that a backend response
-         * that attaches the same biometric block to every mapped page cannot
-         * duplicate workers in the register.
-         */
-        const biometric =
-          biometricRecordsOf(
-            first
-          ).map(
-            normalizeBiometricRegisterRecord
-          );
-
-        const pages =
-          Number(
-            first
-              ?.pagination
-              ?.pages ||
-            1
-          );
-
-        for (
-          let page = 2;
-          page <= pages;
-          page += 1
-        ) {
-          const next =
-            await getAttendance({
-              ...query,
-
-              includeUnmapped:
-                true,
-
-              page,
-
-              limit:
-                500,
-            });
-
-          mapped.push(
-            ...recordsOf(
-              next
-            )
-          );
+          return withRegisterRoster(merged, roster.records, query.from);
         }
-
-        return mergeUniqueAttendanceRecords(
-          mapped,
-          biometric
-        );
+        return merged;
       },
       []
     );
@@ -2524,7 +2450,7 @@ const [
                   to,
 
                   presenceStatus:
-                    status ||
+                    (!useDateRegister && status) ||
                     undefined,
 
                   departmentId:
@@ -2536,11 +2462,11 @@ const [
                     undefined,
 
                   workMode:
-                    workMode ||
+                    (!useDateRegister && workMode) ||
                     undefined,
 
                   source:
-                    source ||
+                    (!useDateRegister && source) ||
                     undefined,
 
                   includeUnmapped:
@@ -2610,6 +2536,7 @@ const [
         source,
 
         loadAllAttendance,
+        useDateRegister,
       ]
     );
 
@@ -2881,6 +2808,8 @@ const todaySource =
           (
             record
           ) => {
+            const employeeDetails = filterEmployee(record);
+            if (designation && String(record.designationName || record.designation || employeeDetails?.designation || "").trim().toLowerCase() !== designation.toLowerCase()) return false;
             if (
               needle
             ) {
@@ -2922,7 +2851,7 @@ const todaySource =
             }
 
             if (
-              source &&
+              !useDateRegister && source &&
               attendanceSource(
                 record
               ) !==
@@ -2938,56 +2867,10 @@ const todaySource =
       [
         records,
         search,
+        designation,
+        filterEmployee,
         source,
-      ]
-    );
-
-  const personalFilteredRecords =
-    useMemo(
-      () => {
-        return myRecords
-          .filter(
-            (
-              record
-            ) => {
-              if (
-                status &&
-                record
-                  .presenceStatus !==
-                  status
-              ) {
-                return false;
-              }
-
-              if (
-                workMode &&
-                normalizedMode(
-                  record
-                ) !==
-                  workMode
-              ) {
-                return false;
-              }
-
-              if (
-                source &&
-                attendanceSource(
-                  record
-                ) !==
-                  source
-              ) {
-                return false;
-              }
-
-              return true;
-            }
-          );
-      },
-      [
-        myRecords,
-        status,
-        workMode,
-        source,
+        useDateRegister,
       ]
     );
 
@@ -2995,71 +2878,20 @@ const todaySource =
      DEPARTMENTS
   ===================================================== */
 
-  const departments =
-    useMemo(
-      () => {
-        const map =
-          new Map();
-
-        records.forEach(
-          (
-            record
-          ) => {
-            const value =
-              record
-                .departmentId ||
-              record
-                .departmentName;
-
-            const label =
-              record
-                .departmentName ||
-              record
-                .departmentId;
-
-            if (
-              value &&
-              label
-            ) {
-              map.set(
-                String(
-                  value
-                ),
-                String(
-                  label
-                )
-              );
-            }
-          }
-        );
-
-        return [
-          ...map.entries(),
-        ]
-          .map(
-            ([
-              value,
-              label,
-            ]) => ({
-              value,
-
-              label,
-            })
-          )
-          .sort(
-            (
-              a,
-              b
-            ) =>
-              a.label.localeCompare(
-                b.label
-              )
-          );
-      },
-      [
-        records,
-      ]
-    );
+  const departments = useMemo(() => {
+    const map = new Map(departmentCatalog.map(item => [String(item._id || item.id), item.name || item.label]));
+    employeeCatalog.forEach(item => {
+      const value = item.department?._id || item.departmentId || item.department;
+      const label = item.department?.name || item.departmentName;
+      if (value && label) map.set(String(value), label);
+    });
+    records.forEach(item => {
+      const value = item.departmentId?._id || item.departmentId;
+      const label = item.departmentName || item.departmentId?.name;
+      if (value && label && !/^[a-f\d]{24}$/i.test(label)) map.set(String(value), label);
+    });
+    return [...map].filter(([, label]) => typeof label === "string" && label).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [departmentCatalog, employeeCatalog, records]);
 
   /* =====================================================
      OFFICES
@@ -3288,6 +3120,7 @@ const isRecordLate = useCallback(
 
 const isRecordPresent = useCallback(
   (record) => {
+    if (isPresentCredit(record)) return true;
     /*
      * A valid check-in means the employee physically
      * has attendance for the selected business date.
@@ -3843,8 +3676,10 @@ const stopAttendance =
 
 const download =
   async (
-    format = "csv"
+    format = "xlsx"
   ) => {
+    if (exporting) return;
+    setExporting(format);
     try {
       setError(
         ""
@@ -3874,15 +3709,13 @@ const download =
 
       const normalizedFormat =
         String(
-          format || "csv"
+          format || "xlsx"
         )
           .trim()
           .toLowerCase();
 
       await downloadMonthlyAttendance({
-        month,
-
-        year,
+        month, year, from, to, search, status, source,
 
         format:
           normalizedFormat,
@@ -3899,13 +3732,7 @@ const download =
           workMode ||
           undefined,
 
-        filename:
-          `SE-RMS-Attendance-${year}-${String(
-            month
-          ).padStart(
-            2,
-            "0"
-          )}.${normalizedFormat}`,
+        filename: `SE-RMS-Attendance-${from}-to-${to}.${normalizedFormat}`,
       });
     } catch (
       requestError
@@ -3919,6 +3746,8 @@ const download =
           ?.message ||
         "Attendance report could not be downloaded."
       );
+    } finally {
+      setExporting('');
     }
   };
 
@@ -3928,6 +3757,7 @@ const download =
 
   const resetFilters =
     () => {
+      setDesignation("");
       setSearch(
         ""
       );
@@ -4016,8 +3846,10 @@ const download =
   </div>
 
   <div className="se-people-att-header-actions">
+    {(access.globalSuperAdmin || access.isHrHead) && <button type="button" className="se-people-att-refresh" onClick={() => setView('SETTINGS')} aria-label="Attendance settings">⚙ Settings</button>}
 
-    <div className="se-people-att-range-chip">
+
+    {view !== "HISTORY" && <div className="se-people-att-range-chip">
 
       <span>
         CURRENT RANGE
@@ -4030,7 +3862,7 @@ const download =
         )}
       </strong>
 
-    </div>
+    </div>}
 
     <button
       type="button"
@@ -4781,157 +4613,9 @@ const download =
             MY HISTORY
         ================================================== */}
 
-        {view ===
-        "HISTORY" ? (
-          <>
-
-            {/* <section className="se-att-section-heading">
-
-              <div>
-
-                <span>
-                  PERSONAL ATTENDANCE
-                </span>
-
-                <h2>
-                  My attendance history
-                </h2>
-
-                <p>
-                  Review your daily attendance and calendar in one workspace.
-                </p>
-
-              </div>
-
-              <button
-                type="button"
-                className="se-att-today-button"
-                onClick={() => {
-                  setRangeType(
-                    "CUSTOM"
-                  );
-
-                  setFrom(
-                    today
-                  );
-
-                  setTo(
-                    today
-                  );
-                }}
-              >
-                Today
-              </button>
-
-            </section> */}
-
-            {/* <AttendanceFilters
-              rangeType={
-                rangeType
-              }
-              setRangeType={
-                setRangeType
-              }
-              from={
-                from
-              }
-              setFrom={
-                setFrom
-              }
-              to={
-                to
-              }
-              setTo={
-                setTo
-              }
-              search={
-                search
-              }
-              setSearch={
-                setSearch
-              }
-              status={
-                status
-              }
-              setStatus={
-                setStatus
-              }
-              department={
-                department
-              }
-              setDepartment={
-                setDepartment
-              }
-              office={
-                office
-              }
-              setOffice={
-                setOffice
-              }
-              workMode={
-                workMode
-              }
-              setWorkMode={
-                setWorkMode
-              }
-              source={
-                source
-              }
-              setSource={
-                setSource
-              }
-              departments={
-                []
-              }
-              offices={
-                []
-              }
-              canUseManagementFilters={
-                false
-              }
-              onReset={
-                resetFilters
-              }
-            /> */}
-
-           <div className="se-att-history-workspace se-att-history-workspace--premium">
-
-  <div className="se-att-history-register-card">
-
-    <AttendanceRegister
-      loading={
-        loading
-      }
-      records={
-        personalFilteredRecords
-      }
-      canViewLocation={
-        false
-      }
-      onOpen={
-        setSelectedRecord
-      }
-      compact
-    />
-
-  </div>
-
-
-  <PersonalAttendanceCalendar
-    records={
-      myRecords
-    }
-    from={
-      from
-    }
-    to={
-      to
-    }
-  />
-
-</div>
-
-          </>
+        {view === 'SETTINGS' && <AttendanceHolidaySettings onBack={() => setView('HISTORY')} />}
+        {view === "HISTORY" ? (
+          <AttendanceHistoryWeb Calendar={PersonalAttendanceCalendar} refreshing={refreshing} employeeName={user?.fullName || user?.name || ""} />
         ) : null}
 
         {/* =================================================
@@ -5000,6 +4684,7 @@ const download =
 
             </section>
 
+            {!useDateRegister && <>
             <div
   className="se-att-workforce-summary"
   role="group"
@@ -5145,6 +4830,8 @@ const download =
 
 </div>
 
+            </>}
+
             <AttendanceFilters
               rangeType={
                 rangeType
@@ -5179,9 +4866,7 @@ const download =
               department={
                 department
               }
-              setDepartment={
-                setDepartment
-              }
+              setDepartment={value => { setDepartment(value); setDesignation(""); }}
               office={
                 office
               }
@@ -5200,9 +4885,10 @@ const download =
               setSource={
                 setSource
               }
-              departments={
-                departments
-              }
+              designation={designation}
+              setDesignation={setDesignation}
+              designations={designationOptions}
+              departments={departments}
               offices={
                 offices
               }
@@ -5214,6 +4900,10 @@ const download =
               }
             />
 
+            {useDateRegister ? <AttendanceRangeRegister
+              records={filteredRecords} from={from} to={to} loading={loading}
+              status={status} workMode={workMode} source={source} onOpen={setSelectedRecord}
+            /> : (
             <AttendanceRegister
   loading={
     loading
@@ -5244,6 +4934,7 @@ const download =
     setSelectedRecord
   }
 />
+            )}
 
           </>
         ) : null}
@@ -5386,9 +5077,7 @@ const download =
               department={
                 department
               }
-              setDepartment={
-                setDepartment
-              }
+              setDepartment={value => { setDepartment(value); setDesignation(""); }}
               office={
                 office
               }
@@ -5407,9 +5096,10 @@ const download =
               setSource={
                 setSource
               }
-              departments={
-                departments
-              }
+              designation={designation}
+              setDesignation={setDesignation}
+              designations={designationOptions}
+              departments={departments}
               offices={
                 offices
               }
@@ -5451,9 +5141,10 @@ const download =
   <button
     type="button"
     className="se-att-download-btn se-att-download-btn--csv"
+    disabled={Boolean(exporting) || loading || !from || !to}
     onClick={() =>
       download(
-        "csv"
+        "xlsx"
       )
     }
   >
@@ -5464,12 +5155,13 @@ const download =
       ↓
     </span>
 
-    Download CSV
+    {exporting === "xlsx" ? "Preparing Excel…" : "Download Excel"}
   </button>
 
   <button
     type="button"
     className="se-att-download-btn se-att-download-btn--pdf"
+    disabled={Boolean(exporting) || loading || !from || !to}
     onClick={() =>
       download(
         "pdf"
@@ -5483,7 +5175,7 @@ const download =
       ↓
     </span>
 
-    Download PDF
+    {exporting === "pdf" ? "Preparing PDF…" : "Download PDF"}
   </button>
 
 </div>

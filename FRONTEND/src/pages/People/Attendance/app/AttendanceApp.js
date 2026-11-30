@@ -7,8 +7,8 @@ import AttendanceCalendar from "./AttendanceCalendar";
 import AttendanceDaySheet, { AttendanceFacts } from "./AttendanceDaySheet";
 import AttendanceCorrection from "./AttendanceCorrection";
 import AttendanceRequests from "./AttendanceRequests";
-import { attendanceSource, formatDate, formatTime, normalizedMode, todayKey } from "../utils/attendanceHelpers";
-import { checkInOf, checkOutOf, dateOf, dayStatus, getBrowserLocation, isWebSession, loadAttendanceRange, messageOf, monthBounds, personKey, mobileAttendanceAccess, toneOf } from "./attendanceAppData";
+import { attendanceSource, formatDate, formatTime, normalizedMode, todayKey, isPresentCredit } from "../utils/attendanceHelpers";
+import { checkInOf, checkOutOf, dateOf, presenceLabel, countsAsPresent, getBrowserLocation, isWebSession, loadAttendanceRange, messageOf, monthBounds, personKey, mobileAttendanceAccess, toneOf } from "./attendanceAppData";
 import "../../../Recruitment/Interviews/app/InterviewsApp.css";
 import "./AttendanceApp.css";
 
@@ -81,7 +81,7 @@ export default function AttendanceApp({ search = "" }) {
   const started = Boolean(checkInOf(todayRecord));
   const completed = Boolean(checkOutOf(todayRecord));
   const web = isWebSession(todayRecord);
-  const status = dayStatus(todayRecord, today, today);
+  const status = presenceLabel(todayRecord, today, today);
   useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "hidden") return;
@@ -118,9 +118,10 @@ export default function AttendanceApp({ search = "" }) {
     if (filters.source && attendanceSource(record) !== filters.source) return false;
     if (filters.status === "LATE") return Boolean(record.isLate || record.lateMinutes > 0);
     if (filters.status === "MISSING") return Boolean(checkInOf(record) && !checkOutOf(record));
-    if (filters.status === "PRESENT") return Boolean(checkInOf(record));
+    if (filters.status === "PRESENT") return countsAsPresent(record, teamDate, today);
+    if (filters.status === "ABSENT" && isPresentCredit(record)) return false;
     return !filters.status || record.presenceStatus === filters.status;
-  }), [team.records, search, filters, tab]);
+  }), [team.records, search, filters, tab, teamDate, today]);
   useEffect(() => {
     if (search.trim() && access.canViewRegister) { setTab("team"); setPerson(null); }
   }, [search, access.canViewRegister]);
@@ -187,7 +188,7 @@ export default function AttendanceApp({ search = "" }) {
         {team.loading ? <p role="status">Loading team attendance…</p> : <>
           {!teamRows.length && !team.error && <div className="se-ata-empty">No attendance matches these filters.</div>}
           {teamRows.slice((visiblePage - 1) * 50, visiblePage * 50).map(record => {
-            const label = dayStatus(record, teamDate, today);
+            const label = presenceLabel(record, teamDate, today);
             const departmentName = record.departmentName || departments.find(([id]) => id === String(record.departmentId))?.[1];
             return <button type="button" key={personKey(record)} className="se-ata-person" onClick={() => openPerson(record)} aria-label={`Open monthly attendance for ${record.employeeName}`}>
               <div className="se-ata-person-top"><strong>{record.employeeName || record.employeeCode || "Biometric worker"}</strong><span aria-hidden="true">›</span></div>
@@ -210,12 +211,12 @@ export default function AttendanceApp({ search = "" }) {
       {!person && tab === "reports" && access.canExport && <section className="se-ata-panel se-ata-form">
         <h2>Monthly attendance report</h2><p>Download the full month for your permitted workforce.</p>
         <label>Report month<input type="month" required value={month} onChange={event => event.target.value && setMonth(event.target.value)} /></label>
-        <div className="se-ata-actions">{["csv", "pdf"].map(format => <button key={format} type="button" className="se-ata-primary" disabled={busy} onClick={async () => {
+        <div className="se-ata-actions">{["xlsx", "pdf"].map(format => <button key={format} type="button" className="se-ata-primary" disabled={busy} onClick={async () => {
           setBusy(true); setActionError("");
           try { const [year, number] = month.split("-").map(Number); await downloadMonthlyAttendance({ year, month: number, format }); }
           catch (failure) { setActionError(messageOf(failure)); }
           finally { setBusy(false); }
-        }}>↓ Download {format.toUpperCase()}</button>)}</div>
+        }}>↓ Download {format === "xlsx" ? "Excel" : "PDF"}</button>)}</div>
         {actionError && <p role="alert" className="se-ata-error">{actionError}</p>}
       </section>}
       {day && !correction && <AttendanceDaySheet day={day} today={today} onClose={() => setDay(null)} canViewLocation={!person || access.canViewLocationHistory} onCorrect={!person && access.canRegularizeSelf ? record => { setDay(null); setCorrection(record); } : null} />}

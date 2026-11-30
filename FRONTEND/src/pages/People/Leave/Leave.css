@@ -7462,3 +7462,60 @@ input:checked +
     animation: none !important;
   }
 }
+/* Keep the apply form and its submit action within the available viewport. */
+.se-leave-apply-v2 {
+  display: flex;
+  flex-direction: column;
+}
+.se-leave-apply-v2-head {
+  flex-shrink: 0;
+}
+.se-leave-apply-v2-form {
+  min-height: 0;
+  max-height: none;
+}
+.se-leave-apply-v2-form > .se-leave-earned {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+
+.se-leave-v2-balance-grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.se-leave-v2-balance-grid--single > .se-leave-v2-balance-card {
+  padding: 22px;
+}
+
+/* Keep the workspace header aligned with Payroll and the main app header. */
+.se-web-dashboard-content:has(.se-leave-page.se-leave-v2){width:100%;max-width:none;margin:0;padding:0}
+.se-leave-page.se-leave-v2{padding:0 18px 24px;background:#f5f7fa;--lv-plum:#137e76;--lv-plum-dark:#155c57;--lv-plum-deep:#15282b;--lv-lilac:#a5cbc5}
+.se-leave-page.se-leave-v2 .se-leave-v2-hero{margin:0 -18px 16px;border:0!important;border-radius:0 0 18px 18px;background:linear-gradient(118deg,#101820 0%,#17242a 40%,#135b5b 72%,#0d7c76 100%)!important;box-shadow:none!important}
+.se-leave-v2 .se-leave-v2-hero-content{min-height:108px;padding:18px 22px;gap:18px}
+.se-leave-v2 .se-leave-v2-hero-glow,.se-leave-v2 .se-leave-v2-hero-grid,.se-leave-v2 .se-leave-v2-title-icon,.se-leave-v2 .se-leave-v2-eyebrow-line{display:none}
+.se-leave-v2 .se-leave-v2-hero:before,.se-leave-v2 .se-leave-v2-hero:after{display:none}
+.se-leave-v2 .se-leave-v2-eyebrow{font-size:10px;letter-spacing:1.8px;font-weight:700;color:#b7d6d5;margin:0 0 4px}
+.se-leave-v2 .se-leave-v2-hero h1{font-size:clamp(28px,2.5vw,34px);line-height:1.2;letter-spacing:-.8px!important;font-weight:750!important;margin:0}
+.se-leave-v2 .se-leave-v2-title-row{gap:0}.se-leave-v2 .se-leave-v2-title-row p{font-size:12px;color:#c6dddb;margin-top:4px}
+.se-leave-v2 .se-leave-v2-hero-actions{gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.se-leave-v2 .se-leave-v2-refresh{min-height:42px;height:42px;border:1px solid #d7e2e8!important;border-radius:9px;background:#fff!important;color:#34495b!important;padding:0 16px;font-size:13px;font-weight:600;box-shadow:none}
+.se-leave-v2 .se-leave-v2-refresh svg{width:16px;height:16px}
+.se-leave-v2 .se-leave-v2-apply{min-height:42px;height:42px;border:1px solid #e30613!important;border-radius:9px;background:#e30613!important;padding:0 16px;box-shadow:none!important;gap:8px}
+.se-leave-v2 .se-leave-v2-apply small,.se-leave-v2 .se-leave-v2-apply>svg{display:none}
+.se-leave-v2 .se-leave-v2-apply strong{font-size:13px;font-weight:600}.se-leave-v2 .se-leave-v2-apply-icon{width:auto;height:auto;background:none;border:0;box-shadow:none}
+.se-leave-v2 .se-leave-v2-year{padding:0 12px 0 0;border:0;background:none;min-width:auto}.se-leave-v2 .se-leave-v2-year span{font-size:10px}.se-leave-v2 .se-leave-v2-year strong{font-size:17px}
+.se-leave-v2 .se-leave-v2-hero-bottom{height:46px;padding:0 22px;background:#ffffff06;backdrop-filter:none}
+@media(max-width:1050px){.se-leave-v2 .se-leave-v2-hero-content{align-items:flex-start;flex-wrap:wrap}.se-leave-v2 .se-leave-v2-hero-actions{justify-content:flex-start}}
+@media(max-width:600px){.se-leave-page.se-leave-v2{padding:0 12px 18px}.se-leave-page.se-leave-v2 .se-leave-v2-hero{margin:0 -12px 16px}.se-leave-v2 .se-leave-v2-hero-content{padding:20px 16px}.se-leave-v2 .se-leave-v2-refresh span{display:inline}.se-leave-v2 .se-leave-v2-hero-bottom{padding:0 16px;overflow-x:auto}.se-leave-v2 .se-leave-v2-hero h1{font-size:28px}}
+.se-leave-v2 .se-leave-v2-stats{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:12px;height:auto;margin:0 0 16px;padding:0;background:transparent;border:0;overflow:visible}
+.se-leave-v2 .se-leave-v2-stats>i{display:none}
+.se-leave-v2 .se-leave-v2-stats>div,.se-leave-v2 .se-leave-v2-stats>button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-height:90px;margin:0;padding:14px 18px;background:#fff;border:1px solid #dce5ed;border-radius:12px;box-shadow:none;color:#243541;text-align:left;transform:none}
+.se-leave-v2 .se-leave-v2-stats>div span,.se-leave-v2 .se-leave-v2-stats>button span{font-size:11px;font-weight:600;letter-spacing:.05em;color:#697d8c}
+.se-leave-v2 .se-leave-v2-stats>div strong,.se-leave-v2 .se-leave-v2-stats>button strong{font-size:25px;font-weight:700;line-height:1.2;color:#185d54}
+.se-leave-v2 .se-leave-v2-stats>div small,.se-leave-v2 .se-leave-v2-stats>button small{font-size:12px;color:#81909b}.se-leave-v2 .se-leave-v2-stats>button:hover{border-color:#348e82;background:#edf7f3}
+@media(max-width:600px){.se-leave-v2 .se-leave-v2-stats{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.se-leave-v2 .se-leave-v2-stats>div,.se-leave-v2 .se-leave-v2-stats>button{min-height:82px;padding:12px 14px}}
+.se-leave-page.se-leave-v2{font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+.se-leave-page.se-leave-v2 .se-leave-v2-hero{min-height:108px}
+.se-leave-v2 .se-leave-v2-apply{min-width:0}.se-leave-v2 .se-leave-v2-hero-actions button{font-family:inherit}
+.se-leave-v2 .se-leave-v2-nav-item--active{background:#e3f2ee!important;border-color:#9ccdc3!important;color:#146d61!important;box-shadow:none!important}.se-leave-v2 .se-leave-v2-nav-item--active strong{color:#146d61!important}.se-leave-v2 .se-leave-v2-nav-item--active small{color:#6b8a80!important}.se-leave-v2 .se-leave-v2-nav-item--active .se-leave-v2-nav-icon{background:#0e8377!important;color:#fff!important;border-color:#0e8377!important}
+.se-leave-v2 .se-leave-v2-hero .se-leave-v2-apply,.se-leave-v2 .se-leave-v2-hero .se-leave-v2-apply strong,.se-leave-v2 .se-leave-v2-hero .se-leave-v2-apply-icon{color:#fff!important}
+.se-leave-v2 .se-leave-v2-stats{background:transparent!important;box-shadow:none!important}

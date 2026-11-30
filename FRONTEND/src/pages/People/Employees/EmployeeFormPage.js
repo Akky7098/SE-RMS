@@ -1,3 +1,7 @@
+import EmployeeMasterDetails from './EmployeeMasterDetails';
+import EmployeeBankDetails from './EmployeeBankDetails';
+import ReportingManagerPicker from './app/ReportingManagerPicker';
+import { loadEmployeeChoices, managerChoices } from './app/employeeAppData';
 import React, {
   useEffect,
   useMemo,
@@ -419,11 +423,7 @@ function EmployeeFormPage() {
                     null
                   ),
 
-              getEmployees({
-                page: 1,
-                limit: 1000,
-                status: "ACTIVE",
-              }),
+              loadEmployeeChoices().then(records => ({ records })),
             ]);
 
           if (!mounted) {
@@ -830,241 +830,11 @@ function EmployeeFormPage() {
    7. Never show every employee blindly
 ========================================================= */
 
-const reportingManagers = useMemo(() => {
-  if (
-    !form.companyCode ||
-    !form.orgUnitCode ||
-    !form.department
-  ) {
-    return [];
-  }
+const reportingManagers = useMemo(
+  () => managerChoices(employees, employeeId, form.companyCode, form.department, form.orgUnitCode),
+  [employees, employeeId, form.companyCode, form.department, form.orgUnitCode]
+);
 
-  const currentEmployeeId =
-    String(employeeId || "");
-
-  const getId = (employee) =>
-    String(
-      employee?._id ||
-        employee?.id ||
-        ""
-    );
-
-  const getDepartmentId = (employee) =>
-  String(
-    employee?.departmentId ||
-      employee?.department?._id ||
-      employee?.department?.id ||
-      employee?.department?.value ||
-      employee?.department?.code ||
-      employee?.department?.name ||
-      employee?.department ||
-      ""
-  );
-
-  const getReportsToId = (employee) =>
-    String(
-      employee?.reportingManagerId ||
-        employee?.reportsTo?._id ||
-        employee?.reportsTo?.id ||
-        employee?.reportsTo ||
-        ""
-    );
-
-  const activeEmployees = (
-    employees || []
-  ).filter((employee) => {
-    const id = getId(employee);
-
-    if (!id) {
-      return false;
-    }
-
-    if (
-      editing &&
-      id === currentEmployeeId
-    ) {
-      return false;
-    }
-
-    return (
-      employee?.status === "ACTIVE" ||
-      !employee?.status
-    );
-  });
-
-  /*
-   * First find employees belonging to the
-   * selected company + organisation + department.
-   */
-  const sameDepartmentEmployees =
-    activeEmployees.filter(
-      (employee) => {
-        const companyMatches =
-          normalise(
-            employee?.companyCode
-          ) ===
-          normalise(
-            form.companyCode
-          );
-
-        const orgMatches =
-          normalise(
-            employee?.orgUnitCode
-          ) ===
-          normalise(
-            form.orgUnitCode
-          );
-
-        const departmentMatches =
-          getDepartmentId(
-            employee
-          ) ===
-          String(
-            form.department
-          );
-
-        return (
-          companyMatches &&
-          orgMatches &&
-          departmentMatches
-        );
-      }
-    );
-
-  /*
-   * Build a quick employee map so we can
-   * walk upward through reportsTo.
-   */
-  const employeeMap =
-    new Map();
-
-  activeEmployees.forEach(
-    (employee) => {
-      const id =
-        getId(employee);
-
-      if (id) {
-        employeeMap.set(
-          id,
-          employee
-        );
-      }
-    }
-  );
-
-  /*
-   * Candidate map prevents duplicates.
-   */
-  const candidateMap =
-    new Map();
-
-  /*
-   * Add same-department employees.
-   *
-   * These are possible department-level
-   * reporting managers.
-   */
-  sameDepartmentEmployees.forEach(
-    (employee) => {
-      const id =
-        getId(employee);
-
-      if (id) {
-        candidateMap.set(
-          id,
-          employee
-        );
-      }
-    }
-  );
-
-  /*
-   * Now walk UP the hierarchy.
-   *
-   * Example:
-   *
-   * Cutting employee
-   *      ↓
-   * Varun
-   *      ↓
-   * Samyak
-   *
-   * Varun and Samyak become available,
-   * without exposing unrelated employees.
-   */
-  sameDepartmentEmployees.forEach(
-    (employee) => {
-      let managerId =
-        getReportsToId(
-          employee
-        );
-
-      const visited =
-        new Set();
-
-      while (
-        managerId &&
-        !visited.has(
-          managerId
-        )
-      ) {
-        visited.add(
-          managerId
-        );
-
-        const manager =
-          employeeMap.get(
-            managerId
-          );
-
-        if (!manager) {
-          break;
-        }
-
-        const managerEmployeeId =
-          getId(manager);
-
-        if (
-          managerEmployeeId &&
-          !(
-            editing &&
-            managerEmployeeId ===
-              currentEmployeeId
-          )
-        ) {
-          candidateMap.set(
-            managerEmployeeId,
-            manager
-          );
-        }
-
-        managerId =
-          getReportsToId(
-            manager
-          );
-      }
-    }
-  );
-
-  return Array.from(
-    candidateMap.values()
-  ).sort((a, b) =>
-    String(
-      a?.fullName || ""
-    ).localeCompare(
-      String(
-        b?.fullName || ""
-      )
-    )
-  );
-}, [
-  employees,
-  employeeId,
-  editing,
-  form.companyCode,
-  form.orgUnitCode,
-  form.department,
-]);
 
   /* =======================================================
      NEXT EMPLOYEE CODE
@@ -1150,10 +920,7 @@ const handleOrgUnitChange = (event) => {
 
     orgUnitCode: value,
 
-    // Organisation changed:
-    // department + manager must be selected again.
-    department: "",
-    reportsTo: "",
+    // Department and reporting relationship are independent of org-unit labels.
   }));
 
   setError("");
@@ -1220,9 +987,7 @@ const handleDepartmentChange = (event) => {
 
     department: value,
 
-    // Department changed:
-    // old manager is no longer valid.
-    reportsTo: "",
+    // Preserve valid cross-department reporting.
   }));
 
   setError("");
@@ -1705,6 +1470,8 @@ const handleDepartmentChange = (event) => {
         >
 
           <div className="employee-modal-body">
+            {employeeId && <EmployeeBankDetails employeeId={employeeId} />}
+            {employeeId && <EmployeeMasterDetails employeeId={employeeId} editable onSaved={data => setForm(previous => ({ ...previous, workLocation: data.workLocation, workUnit: data.workUnit }))} />}
 
 
             {/* ERROR */}
@@ -2217,7 +1984,6 @@ const handleDepartmentChange = (event) => {
       setForm((previous) => ({
         ...previous,
         department: value,
-        reportsTo: "",
       }));
 
       setError("");
@@ -2275,95 +2041,7 @@ const handleDepartmentChange = (event) => {
       />
     </label>
 
-    {/* REPORTING MANAGER */}
-
-    <label className="employee-popup-field">
-      <span>
-        Reporting Manager
-      </span>
-
-      <select
-        value={form.reportsTo}
-        disabled={
-          !form.companyCode ||
-          !form.orgUnitCode ||
-          !form.department
-        }
-        onChange={(event) =>
-          update(
-            "reportsTo",
-            event.target.value
-          )
-        }
-      >
-        <option value="">
-          {!form.companyCode
-            ? "Select company first"
-            : !form.orgUnitCode
-            ? "Select organisation unit first"
-            : !form.department
-            ? "Select department first"
-            : reportingManagers.length === 0
-            ? "No reporting manager found"
-            : "Select reporting manager"}
-        </option>
-
-        {reportingManagers.map(
-          (manager) => {
-            const id =
-              manager?._id ||
-              manager?.id;
-
-            const managerDepartment =
-              manager?.department?.name ||
-              manager?.departmentName ||
-              "";
-
-            return (
-              <option
-                key={id}
-                value={id}
-              >
-                {manager?.fullName}
-
-                {manager?.designation
-                  ? ` — ${manager.designation}`
-                  : ""}
-
-                {managerDepartment
-                  ? ` (${managerDepartment})`
-                  : manager?.employeeCode
-                  ? ` (${manager.employeeCode})`
-                  : ""}
-              </option>
-            );
-          }
-        )}
-      </select>
-
-      {!form.companyCode ? (
-        <small className="employee-field-note">
-          Select company first.
-        </small>
-      ) : !form.orgUnitCode ? (
-        <small className="employee-field-note">
-          Select organisation unit first.
-        </small>
-      ) : !form.department ? (
-        <small className="employee-field-note">
-          Select department first.
-        </small>
-      ) : reportingManagers.length ===
-        0 ? (
-        <small className="employee-field-note">
-          No reporting manager found for this department hierarchy.
-        </small>
-      ) : (
-        <small className="employee-field-note">
-          Showing this department and its upper reporting hierarchy only.
-        </small>
-      )}
-    </label>
+    <ReportingManagerPicker options={reportingManagers} selected={employees.find(item => String(item._id || item.id) === String(form.reportsTo))} value={form.reportsTo} onChange={value => update('reportsTo', value)} disabled={!form.companyCode || !form.orgUnitCode || !form.department} />
 
   </div>
 </section>

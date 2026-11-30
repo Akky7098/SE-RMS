@@ -1,3 +1,5 @@
+import EmployeeMasterDetails from './EmployeeMasterDetails';
+import EmployeeBankDetails from './EmployeeBankDetails';
 import React, {
   useCallback,
   useEffect,
@@ -669,6 +671,8 @@ function EmployeeDetailPage() {
           EMPLOYEE WORKSPACE
       ================================================= */}
 
+      <EmployeeMasterDetails employeeId={employeeId} />
+      <EmployeeBankDetails employeeId={employeeId} />
       <section className="employee-profile-workspace">
 
         <div className="employee-profile-workspace-heading">

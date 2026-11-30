@@ -597,3 +597,5 @@
     align-items: center;
   }
 }
+.se-lva .se-lva-hero{background:linear-gradient(118deg,#101820 0%,#17242a 40%,#135b5b 72%,#0d7c76 100%);border-color:transparent}.se-lva .se-lva-primary{background:#0d8277;border-color:#0d8277}.se-lva .se-lva-hero .se-lva-primary{background:#e30613;border-color:#e30613;color:#fff}
+.se-lva .se-lva-tabs button[aria-pressed="true"]{background:#e5f3ef;border-color:#9ecdbf;color:#14685d}

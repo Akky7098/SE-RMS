@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import AttendanceLocations from "./AttendanceLocations";
 import Sheet from "../../../Recruitment/Interviews/app/InterviewSheet";
 import { attendanceSource, formatDate, formatMinutes, formatTime, todayKey, workModeLabel } from "../utils/attendanceHelpers";
-import { checkInOf, checkOutOf, dayStatus, toneOf } from "./attendanceAppData";
+import { checkInOf, checkOutOf, presenceLabel, toneOf } from "./attendanceAppData";
 
 export function AttendanceFacts({ record }) {
   const [now, setNow] = useState(Date.now);
@@ -25,7 +25,7 @@ export function AttendanceFacts({ record }) {
 
 export default function AttendanceDaySheet({ day, today, onClose, onCorrect, canViewLocation }) {
   const { record, date } = day;
-  const status = dayStatus(record, date, today);
+  const status = presenceLabel(record, date, today);
   const canCorrect = onCorrect && /^[a-f\d]{24}$/i.test(record?._id || "") && record?.regularization?.status !== "PENDING";
   return (
     <Sheet title={formatDate(date)} onClose={onClose}>

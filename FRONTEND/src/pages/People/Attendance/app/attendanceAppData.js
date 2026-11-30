@@ -1,5 +1,5 @@
 import { getAttendance, getMyAttendance } from "../../../../services/attendanceService";
-import { normalizedMode } from "../utils/attendanceHelpers";
+import { normalizedMode, isPresentCredit } from "../utils/attendanceHelpers";
 
 const normalizeValue = value => String(value || "").trim().toUpperCase();
 const collectPermissions = (user, authAccess) => {
@@ -126,10 +126,16 @@ export const isWebSession = record =>
 export const dayStatus = (record, date, today) => {
   if (date > today && !record) return "Upcoming";
   if (!record) return "No record";
+  if (record.holidayCredit && (record.synthetic || record.noAttendanceRecord)) return 'Holiday';
   if (record.synthetic || record.noAttendanceRecord) return "Not marked";
   if (checkInOf(record) && !checkOutOf(record)) return date === today ? "Checked in" : "Missing checkout";
   return ({ PRESENT: "Present", ABSENT: "Absent", ON_LEAVE: "On leave", HALF_DAY: "Half day", WEEK_OFF: "Week off", HOLIDAY: "Holiday", NOT_MARKED: "Not marked" })[record.presenceStatus] || "No record";
 };
+// Paid attendance status is separate from calendar colours and physical punches.
+export const presenceLabel = (record, date, today) =>
+  isPresentCredit(record, date, today) ? "Present" : dayStatus(record, date, today);
+export const countsAsPresent = (record, date, today) =>
+  isPresentCredit(record, date, today) || Boolean(record && (record.accountingPresenceStatus === "PRESENT" || record.presenceStatus === "PRESENT" || checkInOf(record)));
 export const toneOf = status => /Present|Checked in/.test(status) ? "good" : /Absent|Missing/.test(status) ? "bad" : /leave|Half|Late/.test(status) ? "warn" : "neutral";
 // Keep unknown days neutral: missing records do not prove absence or a week off.
 export const calendarTone = status => ({

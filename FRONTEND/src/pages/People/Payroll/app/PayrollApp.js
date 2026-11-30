@@ -1,7 +1,8 @@
+import PayrollSheetDownload from "../components/PayrollSheetDownload";
 import React, { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../../../auth/AuthContext";
 import { approvePayrollAdjustment, approvePayrollRun, finalizePayrollRun, generatePayrollRun, getMyPayroll, getPayrollPolicies, getPayrollRegister, getPayrollRun, getPayrollRuns, submitPayrollRun } from "../../../../services/payrollService";
-import { getActiveDepartments } from "../../../../services/departmentService";
+import { getActiveDepartments, getDepartments } from "../../../../services/departmentService";
 import { getActiveOffices } from "../../../../services/manpowerService";
 import { loadEmployeeChoices } from "../../Employees/app/employeeAppData";
 import Dialog from "../../Leave/app/LeaveDialog";
@@ -32,6 +33,11 @@ export default function PayrollApp({
     pages: 1
   });
   const [page, setPage] = useState(1);
+  const [designation, setDesignation] = useState("");
+  const [designationOptions, setDesignationOptions] = useState([]);
+  const [departmentId, setDepartmentId] = useState("");
+  const [departmentOptions, setDepartmentOptions] = useState([]);
+  const [departmentError, setDepartmentError] = useState("");
   const [status, setStatus] = useState("");
   const [query, setQuery] = useState(search);
   const [loading, setLoading] = useState(true);
@@ -66,7 +72,7 @@ export default function PayrollApp({
   }, [search]);
   useEffect(() => {
     setPage(1);
-  }, [runId, status]);
+  }, [runId, status, departmentId, designation]);
   useEffect(() => {
     if (!access.management || tab === "mine") return undefined;
     let active = true;
@@ -106,10 +112,13 @@ export default function PayrollApp({
       page,
       limit: 50,
       search: query || undefined,
-      status: status || undefined
+      status: status || undefined,
+      departmentId: departmentId || undefined,
+      designation: designation || undefined
     })]).then(([detail, list]) => {
       if (active) {
         setRun(detail);
+        setDesignationOptions(list?.designations || []);
         setRegister({
           items: arrayOf(list),
           total: Number(list?.total || 0),
@@ -120,7 +129,7 @@ export default function PayrollApp({
     return () => {
       active = false;
     };
-  }, [access.management, runId, tab, page, query, status, version]);
+  }, [access.management, runId, tab, page, query, status, departmentId, designation, version]);
   useEffect(() => {
     if (tab !== "mine") return undefined;
     let active = true;
@@ -132,6 +141,14 @@ export default function PayrollApp({
       active = false;
     };
   }, [tab, version]);
+  useEffect(() => {
+    if (!access.management) return;
+    let active = true;
+    setDepartmentError("");
+    getDepartments().then(result => { if (active) setDepartmentOptions(arrayOf(result)); })
+      .catch(() => { if (active) setDepartmentError("Departments couldn’t be loaded. Refresh to try again."); });
+    return () => { active = false; };
+  }, [access.management, version]);
   const needsMaster = access.management && (tab === "salaries" || Boolean(policyEditor));
   useEffect(() => {
     if (!needsMaster) return undefined;
@@ -329,6 +346,7 @@ export default function PayrollApp({
             </div>
           </div>
           <div className="se-pya-actions">
+            <PayrollSheetDownload run={visibleRun} disabled={busy} className="se-lva-secondary" />
             {runActions(visibleRun).map(action => <button type="button" className={action === "generate" && visibleRun.status === "GENERATED" ? "se-lva-secondary" : "se-lva-primary"} key={action} onClick={() => {
                 setActionError("");
                 setConfirm(action);
@@ -340,6 +358,8 @@ export default function PayrollApp({
             <h2>Employees · {register.total}</h2>
             <button type="button" className="se-lva-secondary" onClick={() => setFilter(true)}>☷ Filter{status ? " •" : ""}</button>
           </div>
+          {designation && <button type="button" className="se-lva-clear" onClick={() => setDesignation("")}>Clear designation ×</button>}
+          {departmentId && <button type="button" className="se-lva-clear" onClick={() => setDepartmentId("")}>Clear department ×</button>}
           {status && <button type="button" className="se-lva-clear" onClick={() => setStatus("")}>Clear {pretty(status)} ×</button>}
           {!register.items.length && <p className="se-lva-empty">
             {visibleRun.status === "DRAFT" ? "Generate payroll to calculate employee pay." : "No employees match this search or filter."}
@@ -377,7 +397,7 @@ export default function PayrollApp({
     </>}
   </>}
   {form && access.management && <PayrollForms {...form} month={month} policies={policies} onClose={() => setForm(null)} onSaved={saved} />}
-  {record && <PayrollRecordApp recordId={record.id} personalRecord={record.personal} run={visibleRun} onClose={() => setRecord(null)} onSaved={saved} onAdjustment={employee => {
+  {record && <PayrollRecordApp recordId={record.id} personalRecord={record.personal} run={visibleRun} onClose={() => setRecord(null)} onSaved={refresh} onAdjustment={employee => {
       setRecord(null);
       setForm({
         kind: "adjustment",
@@ -395,6 +415,12 @@ export default function PayrollApp({
         setFilter(false);
       }}>
       <div className="se-lva-dialog-body">
+        {departmentError && <p role="alert" className="se-lva-error">{departmentError}</p>}
+        <label>Department<select value={departmentId} onChange={event => { setDepartmentId(event.target.value); setDesignation(""); }}>
+          <option value="">All departments</option>
+          {departmentOptions.map(item => <option key={item._id} value={item._id}>{item.name}</option>)}
+        </select></label>
+        <label>Designation<select value={designation} onChange={event => setDesignation(event.target.value)}><option value="">All designations</option>{designationOptions.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
         <label>Status<select value={status} onChange={event => setStatus(event.target.value)}>
             <option value="">All employees</option>
             {["CALCULATED", "EXCEPTION", "REVIEWED", "APPROVED", "FINALIZED"].map(value => <option key={value} value={value}>
@@ -403,7 +429,7 @@ export default function PayrollApp({
           </select></label>
       </div>
       <footer>
-        <button type="button" className="se-lva-secondary" onClick={() => setStatus("")}>Clear</button>
+        <button type="button" className="se-lva-secondary" onClick={() => { setStatus(""); setDepartmentId(""); setDesignation(""); }}>Clear</button>
         <button type="submit" className="se-lva-primary">Show employees</button>
       </footer>
     </form>

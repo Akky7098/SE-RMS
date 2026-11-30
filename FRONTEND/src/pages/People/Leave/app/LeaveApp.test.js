@@ -3,10 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import LeaveApp from "./LeaveApp";
 import { useAuth } from "../../../../auth/AuthContext";
-import { getLeaveRegister, getMyLeaveDashboard, getPendingLeaveApprovals } from "../../../../services/leaveService";
+import { getLeaveSettingsCapability, getLeaveRegister, getMyLeaveDashboard, getPendingLeaveApprovals } from "../../../../services/leaveService";
 import { filterRequests, leaveAccess, leaveDays } from "./leaveAppData";
 jest.mock("../../../../auth/AuthContext", () => ({ useAuth: jest.fn() }));
-jest.mock("../../../../services/leaveService", () => ({ getMyLeaveDashboard: jest.fn(), getLeaveRegister: jest.fn(), getPendingLeaveApprovals: jest.fn(), getLeaveErrorMessage: error => error.message }));
+jest.mock("../../../../services/leaveService", () => ({ getLeaveSettingsCapability: jest.fn(), getMyLeaveDashboard: jest.fn(), getLeaveRegister: jest.fn(), getPendingLeaveApprovals: jest.fn(), getLeaveErrorMessage: error => error.message }));
 jest.mock("./LeaveApplyApp", () => ({ __esModule: true, default: () => <div>Mobile leave form</div> }));
 jest.mock("./LeaveRequestApp", () => ({ __esModule: true, default: ({ requestId }) => <div>Request details {requestId}</div> }));
 const year = new Date().getFullYear();
@@ -14,6 +14,7 @@ const type = { _id: "cl", name: "Casual leave", code: "CL", allowHalfDay: true, 
 const request = { _id: "req1", requestNumber: "LV-001", employeeId: { _id: "me", fullName: "Demo Employee", employeeCode: "SE1001" }, leaveTypeId: type, fromDate: `${year}-10-19`, toDate: `${year}-10-20`, totalDays: 2, status: "PENDING_APPROVAL" };
 beforeEach(() => {
   jest.clearAllMocks();
+  getLeaveSettingsCapability.mockResolvedValue({ canManage: false });
   useAuth.mockReturnValue({ user: { role: "EMPLOYEE" } });
   getMyLeaveDashboard.mockResolvedValue({ employee: { _id: "me" }, types: [type], balances: [{ _id: "b1", leaveTypeId: type, available: 8, used: 2, pending: 2 }], requests: [request] });
   getLeaveRegister.mockResolvedValue([request]);

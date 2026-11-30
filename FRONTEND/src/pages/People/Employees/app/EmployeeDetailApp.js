@@ -1,3 +1,5 @@
+import EmployeeMasterDetails from '../EmployeeMasterDetails';
+import EmployeeBankDetails from '../EmployeeBankDetails';
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getEmployeeById } from "../../../../services/employeeService";
@@ -49,6 +51,8 @@ export default function EmployeeDetailApp({ employeeId, onClose, onEdit }) {
             <section className="se-ema-profile"><h2>Employee details</h2><dl className="se-ema-detail-grid">
               {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || "—"}</dd></div>)}
             </dl></section>
+            <EmployeeMasterDetails employeeId={employeeId} />
+            <EmployeeBankDetails employeeId={employeeId} />
             <details className="se-ema-profile"><summary>Employee records</summary><div className="se-ema-record-links">
               <button type="button" className="se-iva-secondary" onClick={() => navigate(`/people/employees/${employeeId}/onboarding`)}>Onboarding ›</button>
               <button type="button" className="se-iva-secondary" onClick={() => navigate(`/people/employees/${employeeId}/documents`)}>Documents ›</button>

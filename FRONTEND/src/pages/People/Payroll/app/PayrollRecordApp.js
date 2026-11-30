@@ -1,3 +1,4 @@
+import PayrollWorkflow from '../components/PayrollWorkflow';
 import React, { useEffect, useState } from "react";
 import PayrollError from "./PayrollError";
 import Dialog from "../../Leave/app/LeaveDialog";
@@ -13,6 +14,7 @@ export default function PayrollRecordApp({
 }) {
   const [record, setRecord] = useState(personalRecord || null);
   const [loading, setLoading] = useState(!personalRecord);
+  const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
   const [minutes, setMinutes] = useState(0);
@@ -41,11 +43,13 @@ export default function PayrollRecordApp({
   return <Dialog title="Pay details" full backLabel="Back to payroll" busy={busy} onClose={onClose}>
   <div className="se-lva-form">
     <div className="se-lva-dialog-body">
+      {notice && <p role="status" className="se-pya-record-notice">{notice}</p>}
       {error && <PayrollError message={error} />}
       {loading ? <p role="status">Loading pay details…</p> : !record ? <button type="button" className="se-lva-secondary" onClick={() => setVersion(value => value + 1)}>Retry</button> : <>
         <h3>
           {employeeName(record)}
         </h3>
+        {!personalRecord && <PayrollWorkflow record={record} editable={editable} onSaved={() => { setVersion(value => value + 1); onSaved?.(); }} />}
         <p className="se-lva-muted">{record.employeeSnapshot?.employeeCode} · {record.payrollMonth} · {pretty(record.status)}</p>
         <div className="se-pya-pay">
           <span>Net pay</span>
@@ -105,7 +109,7 @@ export default function PayrollRecordApp({
         {editable && <section className="se-pya-review">
           <h3>Overtime review</h3>
           <p>Detected: {detected} minutes · approved: {attendance.approvedOvertimeMinutes || 0} minutes</p>
-          <label>Approved overtime minutes<input type="number" min={0} max={detected} step={1} value={minutes} disabled={busy || review} onChange={event => setMinutes(event.target.value)} /></label>
+          <label>Approved overtime minutes<input type="number" min={0} max={detected} step={1} value={minutes} disabled={busy || review} onChange={event => { setMinutes(event.target.value); setNotice(""); }} /></label>
           {review ? <>
             <p className="se-lva-note">Recalculate this employee’s pay using {minutes} approved overtime minutes?</p>
             <div className="se-pya-actions">
@@ -114,9 +118,12 @@ export default function PayrollRecordApp({
                   setBusy(true);
                   setError("");
                   try {
-                    await reviewEmployeePayroll(record._id, {
+                    const updated = await reviewEmployeePayroll(record._id, {
                       approvedOvertimeMinutes: Number(minutes)
                     });
+                    if (updated) setRecord(updated);
+                    setReview(false);
+                    setNotice("Employee overtime reviewed and pay recalculated.");
                     onSaved("Employee overtime reviewed and pay recalculated.");
                   } catch (failure) {
                     setError(errorOf(failure));

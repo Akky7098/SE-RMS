@@ -11,6 +11,7 @@ import DashboardAppWorkspace from "./DashboardAppWorkspace";
 import "./DashboardApp.css";
 
 const appDescriptions = {
+  INDUSTRY40: "Machines, readings and factory intelligence",
   PEOPLE: "Your people, connected",
   RECRUITMENT: "From request to joining",
   SALES: "Customers and opportunities",

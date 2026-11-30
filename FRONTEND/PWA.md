@@ -25,14 +25,28 @@ Run `node scripts/test-service-worker.cjs` for caching/manifest checks.
 
 ## Current production URLs
 
-- Frontend: https://nuvanata.io/ (`PUBLIC_URL=/`, root router).
+- Frontend: https://www.erp1.sandeepedgetech.com/ (`PUBLIC_URL=/`, root router).
 - Authenticated API: https://api.nuvanata.io/api/v1.
 - Public candidate API: https://api.nuvanata.io/api/public (same configured API origin).
-- Backend `APP_BASE_URL` and `CANDIDATE_PORTAL_BASE_URL`: https://nuvanata.io/.
-- Backend CORS `FRONTEND_URL`: https://nuvanata.io (browser origin, without `/my`).
+- Backend `APP_BASE_URL` and `CANDIDATE_PORTAL_BASE_URL`: https://www.erp1.sandeepedgetech.com/.
+- Backend CORS `FRONTEND_URL`: https://www.erp1.sandeepedgetech.com (browser origin, without `/my`).
 
 Mount the build at `/`. Existing static files must be served directly; other
 application route requests must fall back to `/index.html`. For example, `/login` and
 `/candidate/selection/:token` must work when opened directly from an email.
 Rebuild the frontend and restart/redeploy the backend after environment changes.
-The Google OAuth web client must allow the JavaScript origin https://nuvanata.io.
+The Google OAuth web client must allow the JavaScript origin https://www.erp1.sandeepedgetech.com.
+
+
+Current frontend origin: https://www.erp1.sandeepedgetech.com.
+The API remains https://api.nuvanata.io; it is now cross-site relative to the frontend.
+Cookies require SameSite=None and Secure, configured in BACKEND/.env. Browser
+third-party cookie policy may still affect refresh cookies. If moving the API too,
+configure its actual deployed URL rather than inferring a hostname.
+
+Google Auth Platform: add https://www.erp1.sandeepedgetech.com to the existing
+web client's Authorized JavaScript origins (no trailing slash or path). Set the
+project's Audience to External to allow personal Gmail accounts. If Testing,
+include the intended test users; publish for production and complete any Google
+requirements shown. External Google eligibility does not grant ERP access: the
+backend still requires an existing active User with an exact verified email match.
