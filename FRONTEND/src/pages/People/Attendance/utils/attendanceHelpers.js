@@ -6,7 +6,7 @@
 export const isSundayCredit = (record, date, today) => {
   const key = String(date || record?.businessDate || record?.date || '').slice(0, 10);
   const cutoff = today || todayKey();
-  return Boolean(key && key <= cutoff && new Date(`${key}T00:00:00Z`).getUTCDay() === 0);
+  return Boolean(key && key <= cutoff && record?.sundayCredit === true && !record?.sandwich && !['ABSENT', 'HALF_DAY'].includes(record?.presenceStatus));
 };
 export const isPresentCredit = (record, date, today) => isSundayCredit(record, date, today) || Boolean(record?.holidayCredit && String(date || record?.businessDate || '').slice(0, 10) <= (today || todayKey()));
 

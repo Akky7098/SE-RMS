@@ -46,6 +46,7 @@ router.use(
 
 const bank = require('./employee.bank');
 const master = require('./employee.master.http');
+router.get('/:id/salary-structure.pdf', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, require('./employee.salary-pdf').download);
 router.get('/:id/master-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, master.details);
 router.put('/:id/master-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, master.details);
 router.get('/:id/bank-details', requirePermission('EMPLOYEE', 'UPDATE'), bank.guard, bank.details);

@@ -454,6 +454,7 @@ const reviewEmployeePayroll =
         await payrollService
           .updateEmployeePayrollReview({
             remarks: req.body?.remarks,
+            payrollDays: req.body?.payrollDays,
             employeePayrollId:
               req.params.employeePayrollId,
 

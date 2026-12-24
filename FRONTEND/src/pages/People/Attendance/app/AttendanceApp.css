@@ -609,16 +609,16 @@
 
 /* Shared personal and employee-month calendar status colours. */
 .se-ata-day.present, .se-ata-key.present { --day-colour: #146c3b; }
-.se-ata-day.absent, .se-ata-key.absent { --day-colour: #ba1027; }
-.se-ata-day.leave, .se-ata-key.leave { --day-colour: #235db7; }
-.se-ata-day.half, .se-ata-key.half { --day-colour: #a74b0a; }
-.se-ata-day.off, .se-ata-key.off { --day-colour: #596473; }
-.se-ata-day.holiday, .se-ata-key.holiday { --day-colour: #7041b1; }
-.se-ata-day.missing, .se-ata-key.missing { --day-colour: #926000; }
+.se-ata-day.absent, .se-ata-key.absent { --day-colour: #991b1b; }
+.se-ata-day.leave, .se-ata-key.leave { --day-colour: #7e22ce; }
+.se-ata-day.half, .se-ata-key.half { --day-colour: #facc15; --day-text: #422006; }
+.se-ata-day.off, .se-ata-key.off { --day-colour: #64748b; --day-text: #fff; }
+.se-ata-day.holiday, .se-ata-key.holiday { --day-colour: #0e7490; }
+.se-ata-day.missing, .se-ata-key.missing { --day-colour: #c2410c; }
 .se-ata .se-ata-day:not(.unknown) {
   background: var(--day-colour);
   border-color: var(--day-colour);
-  color: #fff;
+  color: var(--day-text, #fff);
 }
 .se-ata .se-ata-day.today {
   outline: 2px solid #263e5b;
@@ -638,13 +638,30 @@
   background: var(--day-colour, #ccd3dc);
 }
 
-/* Personal calendar: non-working days stay white. */
+/* Week off is neutral slate, distinct from leave and holiday. */
 .se-ata .se-ata-day.personal-off {
-  background: #fff;
-  border-color: #cbd3de;
-  color: #596473;
+  background: #64748b;
+  border-color: #64748b;
+  color: #fff;
 }
 .se-ata-key.personal-off {
-  background: #fff;
+  background: #64748b;
   border: 1px solid #8894a3;
 }
+
+/* Summary and popup use the same status palette as calendar cells. */
+.se-ata-month-stats > .present { border-top: 3px solid #146c3b; }
+.se-ata-month-stats > .half { border-top: 3px solid #facc15; background: #fef9c3; }
+.se-ata-month-stats > .absent { border-top: 3px solid #991b1b; }
+.se-ata-month-stats > .leave { border-top: 3px solid #7e22ce; }
+.se-ata-month-stats > .off { border-top: 3px solid #64748b; }
+.se-ata-month-stats > .holiday { border-top: 3px solid #0e7490; }
+.se-ata-month-stats > .missing { border-top: 3px solid #c2410c; }
+.se-ata-summary-note { font-size: 11px; line-height: 1.5; color: #526176; margin: 0 0 12px; }
+.se-ata-day-status.present { background: #dcfce7; color: #166534; }
+.se-ata-day-status.half { background: #facc15; color: #422006; }
+.se-ata-day-status.absent { background: #991b1b; color: #fff; }
+.se-ata-day-status.leave { background: #f3e8ff; color: #7e22ce; }
+.se-ata-day-status.off { background: #64748b; color: #fff; }
+.se-ata-day-status.holiday { background: #cffafe; color: #0e7490; }
+.se-ata-day-status.missing { background: #ffedd5; color: #9a3412; }

@@ -100,8 +100,8 @@ function LeaveApplyModal({
       return;
     }
 
-    const today =
-      toDateInputValue(new Date());
+    const requested = new URLSearchParams(window.location.search).get('applyLeave');
+    const today = /^\d{4}-\d{2}-\d{2}$/.test(requested || '') ? requested : toDateInputValue(new Date());
 
     setForm({
       ...initialForm,

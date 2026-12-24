@@ -13,12 +13,28 @@ function sundayDates(from, to, cutoff = todayIST()) {
 }
 function creditRecords(records, employees, from, to, cutoff = todayIST(), holidays = []) {
   const holidayMap = new Map(holidays.filter(day => day.active !== false).map(day => [day.date, day]));
+  const eligible = new Set(records.filter(row =>
+    !row.synthetic && !row.noAttendanceRecord &&
+    (['PRESENT', 'HALF_DAY'].includes(row.presenceStatus) || row.firstInAt || row.firstIn?.time)
+  ).map(row => `${employeeKey(row.employeeId)}:${keyOf(row.businessDate).slice(0, 7)}`));
   const annotate = record => {
     const date = keyOf(record.businessDate), sunday = isSunday(date), holiday = holidayMap.get(date);
     if ((!sunday && !holiday) || (cutoff && date > cutoff)) return record;
+    if (!eligible.has(`${employeeKey(record.employeeId)}:${date.slice(0, 7)}`))
+      return { ...record, sundayCredit: false, holidayCredit: false, accountingPresenceStatus: record.presenceStatus === 'ON_LEAVE' ? 'ON_LEAVE' : 'NOT_MARKED' };
     return { ...record, ...(sunday ? { sundayCredit: true } : {}), ...(holiday ? { holidayCredit: true, holidayName: holiday.name } : {}), accountingPresenceStatus: 'PRESENT' };
   };
-  const credited = records.map(annotate);
+  const credited = records.map(record => {
+    const start = record.firstInAt || record.firstIn?.time;
+    const end = record.lastOutAt || record.lastOut?.time;
+    const minutes = record.totalWorkingMinutes ?? (start && end ? (Date.parse(end) - Date.parse(start)) / 60000 : null);
+    const completed = keyOf(record.businessDate) < cutoff;
+    if (start && !['ABSENT', 'ON_LEAVE', 'WEEK_OFF', 'HOLIDAY'].includes(record.presenceStatus) &&
+        ((!end && completed) || (end && Number.isFinite(Number(minutes)) && Number(minutes) < 450))) {
+      return { ...record, presenceStatus: 'HALF_DAY', accountingPresenceStatus: 'HALF_DAY' };
+    }
+    return annotate(record);
+  });
   const seen = new Set(credited.map(row => `${employeeKey(row.employeeId)}:${keyOf(row.businessDate)}`));
   const dates = new Set([...sundayDates(from, to, cutoff), ...[...holidayMap.keys()].filter(date => date >= from && date <= to && (!cutoff || date <= cutoff))]);
   for (const employee of employees) for (const date of dates) {
@@ -33,6 +49,24 @@ function creditRecords(records, employees, from, to, cutoff = todayIST(), holida
       accountingPresenceStatus: 'PRESENT', synthetic: true, noAttendanceRecord: true,
       totalWorkingMinutes: 0, overtimeMinutes: 0, firstIn: { time: null }, lastOut: { time: null } }));
   }
-  return credited;
+  const index = new Map(credited.map(row => [`${employeeKey(row.employeeId)}:${keyOf(row.businessDate)}`, row]));
+  return credited.map(row => {
+    if ((!isSunday(row.businessDate) && row.presenceStatus !== 'WEEK_OFF') || (cutoff && keyOf(row.businessDate) >= cutoff)) return row;
+    if (row.firstInAt || row.firstIn?.time) return row;
+    const adjacent = offset => {
+      const date = new Date(`${keyOf(row.businessDate)}T00:00:00Z`);
+      date.setUTCDate(date.getUTCDate() + offset);
+      const key = date.toISOString().slice(0, 10);
+      // Only infer missing attendance inside the loaded, completed range.
+      if (key < keyOf(from) || key > keyOf(to) || (cutoff && key >= cutoff)) return null;
+      const record = index.get(`${employeeKey(row.employeeId)}:${key}`);
+      if (!record && !isSunday(key) && !holidayMap.has(key)) return { presenceStatus: 'ABSENT' };
+      if (record?.presenceStatus === 'NOT_MARKED' && !record.firstInAt && !record.firstIn?.time) return { presenceStatus: 'ABSENT' };
+      return record;
+    };
+    if ([-1, 1].every(offset => ['ABSENT', 'ON_LEAVE'].includes(adjacent(offset)?.presenceStatus)))
+      return { ...row, presenceStatus: 'ABSENT', attendanceState: 'ABSENT', accountingPresenceStatus: 'ABSENT', sundayCredit: false, holidayCredit: false, sandwich: true, synthetic: false, noAttendanceRecord: false };
+    return row;
+  });
 }
 module.exports = { isSunday, sundayDates, creditRecords, todayIST };

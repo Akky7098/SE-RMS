@@ -3,7 +3,7 @@ import { loadAttendanceRange } from '../app/attendanceAppData';
 import { formatTime, isSundayCredit, monthRange, todayKey } from '../utils/attendanceHelpers';
 import { historyLabels, webHistoryStatus } from '../utils/webHistory';
 
-export default function AttendanceHistoryWeb({ Calendar, refreshing = false, employeeName = '' }) {
+export default function AttendanceHistoryWeb({ Calendar, refreshing = false, employeeName = '', onRegularize }) {
   const [today, setToday] = useState(todayKey);
   useEffect(() => { const timer = window.setInterval(() => setToday(todayKey()), 60000); return () => window.clearInterval(timer); }, []);
   const [month, setMonth] = useState(() => today.slice(0, 7));
@@ -49,6 +49,8 @@ export default function AttendanceHistoryWeb({ Calendar, refreshing = false, emp
           <div className="se-ahw-times"><article><span>CHECK IN</span><strong>{formatTime(record?.firstInAt || record?.firstIn?.time)}</strong></article><span className="se-ahw-time-arrow">→</span><article><span>CHECK OUT</span><strong>{formatTime(record?.lastOutAt || record?.lastOut?.time)}</strong></article></div>
           <dl className="se-ahw-facts"><div><dt>Worked</dt><dd>{worked}</dd></div><div><dt>Work mode</dt><dd>{({ OFFICE: 'Office', WFH: 'Work from home', FIELD_VISIT: 'Field visit', ON_DUTY: 'On duty' })[record?.workMode] || '—'}</dd></div><div><dt>Shift</dt><dd>{record?.shiftName || record?.shiftCode || '—'}</dd></div><div><dt>Location</dt><dd>{record?.officeName || record?.workLocation || '—'}</dd></div><div><dt>Present credit</dt><dd>{record?.holidayCredit ? '1 day · Holiday' : isSundayCredit(record, visibleDate, today) ? '1 day · Sunday' : ['PRESENT', 'NO_CHECKOUT'].includes(status) ? '1 day' : status === 'HALF_DAY' ? '½ day' : '—'}</dd></div></dl>
           <div className={`se-ahw-day-note ${status.toLowerCase()}`}>{status === 'ABSENT' ? 'No attendance recorded. Absent until an approved correction is applied.' : status === 'UPCOMING' ? 'Upcoming date · attendance is not due yet.' : status === 'WEEK_OFF' ? 'Sunday / weekly off. Eligible Sundays count in Present totals.' : status === 'NO_CHECKOUT' ? 'Check-in recorded · checkout is missing.' : 'Attendance recorded for this date.'}</div>
+          {onRegularize && /^[a-f\d]{24}$/i.test(record?._id || '') && record?.regularization?.status !== 'PENDING' && visibleDate <= today && <button type="button" className="se-att-btn" onClick={() => onRegularize(record)}>Request regularization</button>}
+          {status === 'ABSENT' && <a className="se-ahw-action" href={`/dashboard?app=people&page=leave&applyLeave=${visibleDate}`}>Apply leave</a>}
         </>}
       </div>
     </section>

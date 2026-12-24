@@ -1,17 +1,24 @@
 import React, { useMemo } from "react";
-import { calendarDays, dateOf, dayStatus, calendarTone, countsAsPresent } from "./attendanceAppData";
-import { isPresentCredit } from '../utils/attendanceHelpers';
+import { calendarDays, dateOf, calendarTone, calendarStatus } from "./attendanceAppData";
 
 export default function AttendanceCalendar({ month, records, today, onMonth, onDay, loading = false, personal = false }) {
   const indexed = useMemo(() => new Map(records.map(record => [dateOf(record), record])), [records]);
   const summary = useMemo(() => {
-    const values = records.filter(record => dateOf(record).startsWith(month));
+    const statuses = calendarDays(month).filter(date => date && date <= today)
+      .map(date => calendarStatus(indexed.get(date), date, today, personal));
+    const count = names => statuses.filter(status => names.includes(status)).length;
     return [
-      ["Present", calendarDays(month).filter(Boolean).filter(date => countsAsPresent(indexed.get(date), date, today)).length],
-      ["On leave", values.filter(record => !isPresentCredit(record, null, today) && record.presenceStatus === "ON_LEAVE").length],
-      ["Missing out", values.filter(record => dayStatus(record, dateOf(record), today) === "Missing checkout").length],
+      ["Present", count(["Present", "Checked in"]) + count(["Half day"]) * 0.5 +
+        (count(["Present", "Checked in", "Half day"]) > 0 ? count(["Week off", "Holiday"]) : 0) +
+        statuses.filter((status, i) => status === "On leave" && (() => {
+          const date = calendarDays(month).filter(day => day && day <= today)[i];
+          return indexed.get(date)?.accountingPresenceStatus === "PRESENT";
+        })()).length, "present"],
+      ["Half days", count(["Half day"]), "half"],
+      ["Absent", count(["Absent", "No attendance"]), "absent"],
+      ["On leave", count(["On leave"]), "leave"],
     ];
-  }, [records, indexed, month, today]);
+  }, [indexed, month, today, personal]);
   const moveMonth = offset => {
     const [year, number] = month.split("-").map(Number);
     const date = new Date(Date.UTC(year, number - 1 + offset, 1));
@@ -32,26 +39,21 @@ export default function AttendanceCalendar({ month, records, today, onMonth, onD
       </div>
       {loading ? <p role="status">Loading calendar…</p> : (
         <>
-          <div className="se-ata-month-stats">{summary.map(([label, count]) => <div key={label}><strong>{count}</strong><span>{label}</span></div>)}</div>
+          <div className="se-ata-month-stats">{summary.map(([label, count, tone]) => <div key={label} className={tone}><strong>{count}</strong><span>{label}</span></div>)}</div>
+          <p className="se-ata-summary-note">Present includes half-day credits, eligible holidays, week-offs and paid leave.</p>
           <div className="se-ata-calendar">
             {["M", "T", "W", "T", "F", "S", "S"].map((label, index) => <span key={`day-${index}`} className="se-ata-weekday">{label}</span>)}
             {calendarDays(month).map((date, index) => {
               if (!date) return <span key={`blank-${index}`} />;
               const record = indexed.get(date);
-              const recordedStatus = dayStatus(record, date, today);
-              const missing = ["No record", "Not marked", "Upcoming"].includes(recordedStatus);
-              const sunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-              const status = personal && missing
-                ? sunday ? "Sunday" : date <= today ? "No attendance" : recordedStatus
-                : recordedStatus;
-              const tone = personal && (status === "Sunday" || status === "Week off")
-                ? "personal-off"
+              const status = calendarStatus(record, date, today, personal);
+              const tone = (status === "Week off" && personal) ? "personal-off"
                 : status === "No attendance" ? "absent" : calendarTone(status);
               return (
                 <button key={date} type="button" className={`se-ata-day ${tone} ${date === today ? "today" : ""}`}
                   aria-label={`${date}: ${status}`} onClick={() => onDay({ date, record })}>
                   <strong>{Number(date.slice(-2))}</strong>
-                  <span aria-hidden="true">{status === "Upcoming" ? "—" : status === "No record" || status === "Not marked" ? "·" : status === "Present" ? "✓" : status === "Checked in" ? "●" : status === "Missing checkout" ? "!" : status.slice(0, 1)}</span>
+                  <span aria-hidden="true">{({ Present: "P", "Checked in": "P", Absent: "A", "No attendance": "A", "Half day": "HD", "On leave": "L", Sunday: "WO", "Week off": "WO", Holiday: "HOL", "Missing checkout": "!", Upcoming: "—" })[status] || "·"}</span>
                 </button>
               );
             })}

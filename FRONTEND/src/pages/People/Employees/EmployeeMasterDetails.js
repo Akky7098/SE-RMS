@@ -17,6 +17,27 @@ export default function EmployeeMasterDetails({ employeeId, editable = false, on
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const salaryPdf = async (print = false) => {
+    const preview = print ? window.open('', '_blank') : null;
+    if (print && !preview) { setMessage('Allow popups to print the salary structure.'); return; }
+    setPdfBusy(true); setMessage('');
+    try {
+      const result = await api.get(`/employees/${employeeId}/salary-structure.pdf`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([result.data], { type: 'application/pdf' }));
+      if (print) {
+        preview.location.href = url;
+        // The PDF viewer prints only the generated document, never the employee page.
+        preview.onload = () => { try { preview.focus(); preview.print(); } catch { /* Viewer provides its own print action. */ } };
+      } else {
+        const link = document.createElement('a'); link.href = url;
+        link.download = result.headers['content-disposition']?.match(/filename="([^"]+)"/)?.[1] || 'Employee_salary_structure.pdf';
+        document.body.appendChild(link); link.click(); link.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), print ? 300000 : 60000);
+    } catch { preview?.close(); setMessage('Could not generate salary structure. Please retry.'); }
+    finally { setPdfBusy(false); }
+  };
   useEffect(() => {
     let active = true;
     api.get(`/employees/${employeeId}/master-details`).then(({ data: result }) => {
@@ -49,7 +70,7 @@ export default function EmployeeMasterDetails({ employeeId, editable = false, on
       {fields.map(([key, label, type]) => <label key={key}><span>{label}</span>{editing ? <input disabled={busy} autoComplete="off" type={type === 'date' ? 'date' : type === 'sensitive' && !reveal ? 'password' : 'text'} value={type === 'date' ? date(form[key]) : form[key] || ''} onChange={event => setForm(previous => ({ ...previous, [key]: event.target.value }))} /> : <strong>{type === 'sensitive' && !reveal && data[key] ? `•••• ${String(data[key]).slice(-4)}` : (type === 'date' ? date(data[key]) : data[key]) || '—'}</strong>}</label>)}
     </div></details>)}
     {data.confirmationDate && !data.confirmationDateVerified && <p>Confirmation date comes from the source sheet and has not been verified.</p>}
-    <details><summary>Salary reference from master sheet</summary><p>Reference only. Payroll continues to use approved salary revisions.</p><div className="employee-master-grid">{Object.entries(data.salaryReference || {}).filter(([key]) => key !== '_id').map(([key, value]) => <label key={key}><span>{key}</span><strong>{money(value)}</strong></label>)}</div></details>
+    <details><summary>Salary reference from master sheet</summary><p>Reference only. Payroll continues to use approved salary revisions.</p><div className="employee-master-controls"><button type="button" disabled={pdfBusy} onClick={() => salaryPdf(true)}>Print Salary Structure</button><button type="button" disabled={pdfBusy} onClick={() => salaryPdf(false)}>{pdfBusy ? 'Preparing…' : 'Download PDF'}</button></div><div className="employee-master-grid">{Object.entries(data.salaryReference || {}).filter(([key]) => key !== '_id').map(([key, value]) => <label key={key}><span>{key}</span><strong>{money(value)}</strong></label>)}</div></details>
     {data.reviewIssues?.length > 0 && <details><summary>Source data needing review ({data.reviewIssues.length})</summary>{data.reviewIssues.map((item, i) => <p key={i}>{item}</p>)}</details>}
     {data.sourceFields && Object.keys(data.sourceFields).length > 0 && <details><summary>Original master fields</summary><div className="employee-master-grid">{Object.entries(data.sourceFields).map(([key, value]) => <label key={key}><span>{key}</span><strong>{!reveal && /AADHAR|A\/C|PAN|UAN|ESI NO/i.test(key) && value ? 'Hidden' : String(value ?? '—')}</strong></label>)}</div></details>}
     {editing && <div className="employee-master-controls"><button type="button" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save master details'}</button><button type="button" disabled={busy} onClick={() => { setForm(data); setEditing(false); }}>Cancel</button></div>}

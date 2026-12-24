@@ -219,7 +219,7 @@ function LeavePage() {
   const [refreshing, setRefreshing] = useState(false);
   const [leavePeriod, setLeavePeriod] = useState(null);
 
-  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(new URLSearchParams(window.location.search).get('applyLeave') || ''));
   const [submitting, setSubmitting] = useState(false);
   const [processing, setProcessing] = useState(false);
 

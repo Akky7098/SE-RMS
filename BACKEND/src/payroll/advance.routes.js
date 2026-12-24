@@ -71,7 +71,8 @@ router.post('/', proofUpload, asyncHandler(async (req, res) => {
   const file = req.file;
   const pdf = file?.buffer.subarray(0, 5).toString() === '%PDF-';
   const png = file?.buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
-  if (!file || !((pdf && file.mimetype === 'application/pdf') || (png && file.mimetype === 'image/png'))) throw error('Upload a valid PDF or PNG proof (up to 5 MB)');
+  if (!file || !(pdf || png)) throw error('Upload a valid PDF or PNG proof (up to 5 MB)');
+  file.mimetype = pdf ? 'application/pdf' : 'image/png';
   await assertOpen(employee._id, startMonth);
   const record = await EmployeeAdvance.create({ employeeId: employee._id, employeeCode: employee.employeeCode, employeeName: employee.fullName,
     departmentId: employee.department?._id, departmentName: employee.department?.name || employee.orgUnitCode,

@@ -9,6 +9,8 @@ function calculateDeductions(salary, attendance, divisor, regularEarnings) {
   };
   const ratio = Number(attendance.payableDays || 0) / Number(divisor);
   if (!Number.isFinite(ratio) || ratio < 0) throw Error('Invalid payroll attendance divisor');
+  // No earned salary means no automatic payroll contributions for this month.
+  if (ratio === 0 && Number(regularEarnings) === 0) return [];
   const basic = (salary.earnings || []).filter(item => ['BASIC', 'BASIC_PAY', 'BASIC_SALARY'].includes(String(item.code || '').toUpperCase()))
     .reduce((sum, item) => sum + Number(item.amount || 0), 0);
   const results = [];

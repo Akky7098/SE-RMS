@@ -199,6 +199,7 @@ function EmployeeListPage() {
      LOAD EMPLOYEES
   ===================================================== */
 
+  const [activeEmployeeCount, setActiveEmployeeCount] = useState(null);
   const [importOpen, setImportOpen] = useState(false);
   const [bankImportOpen, setBankImportOpen] = useState(false);
 
@@ -224,10 +225,11 @@ function EmployeeListPage() {
               status;
           }
 
-          const result =
-            await getEmployees(
-              params
-            );
+          const [result, activeResult] = await Promise.all([
+            getEmployees(params),
+            getEmployees({ page: 1, limit: 1, status: "ACTIVE" }),
+          ]);
+          setActiveEmployeeCount(activeResult?.pagination?.total ?? null);
 
           setRecords(
             Array.isArray(
@@ -250,6 +252,7 @@ function EmployeeListPage() {
           requestError
         ) {
           setRecords([]);
+          setActiveEmployeeCount(null);
 
           setError(
             requestError
@@ -507,13 +510,13 @@ function EmployeeListPage() {
 
               <div>
                 <small>
-                  TOTAL EMPLOYEES
+                  ACTIVE EMPLOYEES
                 </small>
 
                 <strong>
                   {loading
                     ? "—"
-                    : totalEmployees}
+                    : activeEmployeeCount ?? "—"}
                 </strong>
               </div>
 

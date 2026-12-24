@@ -322,6 +322,16 @@ const EmployeePayrollDrawer = ({
       ? record.exceptions
       : [];
 
+  const [editingDays, setEditingDays] = useState(false);
+  const [payrollDays, setPayrollDays] = useState({ payableDays: 0, fullLeaveDays: 0, halfDays: 0 });
+  const calendarDays = number(attendance.calendarDays) || new Date(Number(record?.payrollMonth?.slice(0, 4)), Number(record?.payrollMonth?.slice(5, 7)), 0).getDate();
+  const daysError = editingDays && (
+    ['payableDays', 'fullLeaveDays', 'halfDays'].some(key => payrollDays[key] === '' || !Number.isFinite(Number(payrollDays[key])) || Number(payrollDays[key]) < 0 || Number(payrollDays[key]) > calendarDays || !Number.isInteger(Number(payrollDays[key]) * 2)) ||
+    Number(payrollDays.payableDays) + Number(payrollDays.fullLeaveDays) + Number(payrollDays.halfDays) / 2 !== calendarDays ||
+    !Number.isInteger(Number(payrollDays.halfDays)) ||
+    Number(payrollDays.halfDays) / 2 > Number(payrollDays.payableDays)
+  );
+
   const [review, setReview] =
     useState({
       approvedOvertimeMinutes:
@@ -332,6 +342,12 @@ const EmployeePayrollDrawer = ({
 
   useEffect(() => {
     if (!record) return;
+    setEditingDays(false);
+    setPayrollDays({
+      payableDays: attendance.payableDays ?? 0,
+      fullLeaveDays: Math.max(0, Number(attendance.lopDays || 0) - Number(attendance.halfDays || 0) / 2),
+      halfDays: attendance.halfDays ?? 0,
+    });
 
     setReview({
       approvedOvertimeMinutes:
@@ -416,7 +432,9 @@ const EmployeePayrollDrawer = ({
   };
 
   const saveReview = () => {
+    if (daysError) return;
     onSaveReview?.({
+      ...(editingDays ? { payrollDays } : {}),
       approvedOvertimeMinutes:
         number(
           review
@@ -621,6 +639,57 @@ const EmployeePayrollDrawer = ({
                     </p>
                   </div>
                 </div>
+
+                {!locked && !record.locked && (
+                  <button
+                    type="button"
+                    className="se-payroll-btn se-payroll-btn--secondary"
+                    disabled={saving}
+                    onClick={() => setEditingDays(current => !current)}
+                  >
+                    {editingDays ? "Cancel days edit" : "Edit Payroll Days"}
+                  </button>
+                )}
+                {record.payrollDaysOverride && (
+                  <p>Manual payroll adjustment · Original attendance is preserved.</p>
+                )}
+                {editingDays && (
+                  <div className="se-payroll-review-form">
+                    <p>Calendar days: {calendarDays}. Each half-day deducts 0.5 day. Payable days update automatically.</p>
+                    {[
+                      ["payableDays", "Payable days"],
+                      ["fullLeaveDays", "Full-day unpaid leave"],
+                      ["halfDays", "Half-day count"],
+                    ].map(([key, label]) => (
+                      <label key={key}>
+                        <span>{label}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={calendarDays}
+                          step={key === "halfDays" ? "1" : "0.5"}
+                          value={payrollDays[key]}
+                          disabled={saving}
+                          onChange={event => {
+                            const value = event.target.value;
+                            setPayrollDays(current => {
+                              const next = { ...current, [key]: value };
+                              if (value === "") return next;
+                              if (key === "payableDays") {
+                                next.fullLeaveDays = calendarDays - Number(value) - Number(next.halfDays) / 2;
+                              } else {
+                                next.payableDays = calendarDays - Number(next.fullLeaveDays) - Number(next.halfDays) / 2;
+                              }
+                              return next;
+                            });
+                          }}
+                        />
+                      </label>
+                    ))}
+                    {daysError && <p role="alert">Check days: payable + full-day leave + half-day count ÷ 2 must equal {calendarDays}.</p>}
+                    <p>Save Review to recalculate salary and downloads for this month.</p>
+                  </div>
+                )}
 
                 <div className="se-payroll-attendance-grid">
                   <div>
@@ -1092,7 +1161,7 @@ const EmployeePayrollDrawer = ({
                 </span>
               ) : (
                 <span className="se-payroll-save-note">
-                  {Number(review.approvedOvertimeMinutes) !== Number(attendance.approvedOvertimeMinutes || 0) || review.remarks !== (record?.reviewRemarks || record?.remarks || "") ? "Unsaved changes · Save review to update this payroll." : "Review the calculation, then save your review."}
+                  {editingDays || Number(review.approvedOvertimeMinutes) !== Number(attendance.approvedOvertimeMinutes || 0) || review.remarks !== (record?.reviewRemarks || record?.remarks || "") ? "Unsaved changes · Save review to update this payroll." : "Review the calculation, then save your review."}
                 </span>
               )}
             </div>
@@ -1111,7 +1180,7 @@ const EmployeePayrollDrawer = ({
                 <button
                   type="button"
                   className="se-payroll-btn se-payroll-btn--primary"
-                  disabled={saving}
+                  disabled={saving || Boolean(daysError)}
                   onClick={
                     saveReview
                   }

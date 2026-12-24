@@ -2,7 +2,7 @@ const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const service = require("./payroll.service");
 const { Employee } = require("../employee/employee.model");
-const { PayrollAdjustment, EmployeePayroll } = require("./payroll.model");
+const { PayrollAdjustment, EmployeePayroll, PayrollRun } = require("./payroll.model");
 const id = "111111111111111111111111";
 const payload = { employeeId: id, payrollMonth: "2026-10", type: "BONUS", amount: 5000, reason: " Appreciation " };
 
@@ -31,6 +31,12 @@ test("malformed adjustment amounts, types, reasons and employee IDs are rejected
 test("register department API filter matches the saved department reference", async t => {
   const departmentId = "222222222222222222222222";
   const queries = [];
+  t.mock.method(PayrollRun, "findById", () => ({ select: () => ({ lean: async () => ({ status: "GENERATED", locked: false }) }) }));
+  t.mock.method(Employee, "find", query => {
+    assert.equal(query.status, "ACTIVE");
+    assert.deepEqual(query.archived, { $ne: true });
+    return { select: () => ({ lean: async () => [{ _id: id }] }) };
+  });
   t.mock.method(EmployeePayroll, "distinct", async () => ["HOD", "Operator"]);
   t.mock.method(EmployeePayroll, "find", query => {
     queries.push(query);
@@ -41,6 +47,6 @@ test("register department API filter matches the saved department reference", as
   const result = await service.getPayrollRegister({ payrollRunId: id, departmentId, designation: "HOD" });
   assert.deepEqual(result.designations, ["HOD", "Operator"]);
   assert.equal(queries.length, 2);
-  for (const query of queries) { assert.equal(query["employeeSnapshot.departmentId"], departmentId); assert.equal(query["employeeSnapshot.designation"], "HOD"); }
+  for (const query of queries) { assert.deepEqual(query.employeeId, { $in: [id] }); assert.equal(query["employeeSnapshot.departmentId"], departmentId); assert.equal(query["employeeSnapshot.designation"], "HOD"); }
   await assert.rejects(service.getPayrollRegister({ payrollRunId: id, departmentId: "bad-id" }), /valid department/);
 });

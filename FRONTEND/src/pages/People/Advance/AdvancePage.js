@@ -106,7 +106,7 @@ export default function AdvancePage() {
         const body = new FormData();
         Object.entries(form).forEach(([key, value]) => body.append(key, value));
         body.append("proof", proof);
-        await api.post("/payroll/advances", body);
+        await api.post("/payroll/advances", body, { headers: { "Content-Type": undefined } });
         setNotice("Advance submitted. Superadmin approval is pending.");
       } else if (modal.type === "change") {
         await api.post(`/payroll/advances/${modal.record._id}/changes`, form);
@@ -171,18 +171,18 @@ export default function AdvancePage() {
           <td><strong>{record.employeeName}</strong><small>{record.employeeCode} · {record.departmentName || "—"}</small></td>
           <td>{record.advanceDate}<small>Recovery from {record.startMonth}</small></td>
           <td>{currency(record.totalAmount)}</td><td>{currency(record.recoveredAmount)}</td><td className="adv-balance">{currency(record.balance)}</td>
-          <td>{currency(record.monthlyDeduction)}<small>Approved month changes below</small></td>
+          <td>{currency(record.monthlyDeduction)}</td>
           <td><span className={`adv-status is-${record.status.toLowerCase()}`}>{record.status === "APPROVED" && !record.balance ? "CLOSED" : record.status}</span>{reviewButtons(record)}</td>
           <td><div className="adv-row-actions"><button type="button" className="adv-button adv-outline" onClick={() => setExpanded(expanded === record._id ? null : record._id)} aria-expanded={expanded === record._id}>{expanded === record._id ? "Hide details ↑" : "Details ↓"}</button>
             {record.status === "APPROVED" && record.balance > 0 && <button type="button" className="adv-button adv-edit" onClick={() => open({ type: "change", record })}>Edit deduction</button>}</div></td>
-        </tr>{expanded === record._id && <tr className="adv-detail-row"><td colSpan="8"><div className="adv-detail-top"><strong>{record.employeeCode} · Deduction history</strong><button type="button" className="adv-button adv-outline" disabled={proofLoading === record._id} onClick={() => viewProof(record)}>{proofLoading === record._id ? "Opening…" : "Open file ↗"}</button></div>
+        </tr>{expanded === record._id && !modal && <Modal title="Advance details" onClose={() => setExpanded(null)}><div className="adv-form-body"><div className="adv-employee"><strong>{record.employeeName}</strong><span>{record.employeeCode} · {record.departmentName || "—"}</span></div><div className="adv-form-grid"><div className="adv-form-balance"><span>Total advance</span><strong>{currency(record.totalAmount)}</strong></div><div className="adv-form-balance"><span>Balance remaining</span><strong>{currency(record.balance)}</strong></div></div><div className="adv-detail-top"><strong>Deduction history</strong><button type="button" className="adv-button adv-outline" disabled={proofLoading === record._id} onClick={() => viewProof(record)}>{proofLoading === record._id ? "Opening…" : "Open file ↗"}</button></div>
           <p>Previously recovered before entry: {currency(record.previouslyDeducted)}. Regular monthly deduction: {currency(record.monthlyDeduction)}.</p>
           {record.reviewNote && <p>Review note: {record.reviewNote}</p>}
           <h3 className="adv-history-title">Payroll deductions</h3>
           {!record.recoveries?.length ? <p>No finalized payroll deductions yet.</p> : record.recoveries.map(item => <div className="adv-change" key={item.payrollId}><div><strong>{item.payrollMonth}</strong><small>Finalized payroll recovery</small></div><strong>{currency(item.amount)}</strong></div>)}
           <h3 className="adv-history-title">Monthly change requests</h3>
           {!record.changes.length ? <p>No monthly changes requested.</p> : record.changes.map(change => <div className="adv-change" key={change._id}><div><strong>{change.payrollMonth} · {currency(change.amount)}</strong><small>{change.note || "Monthly deduction change"}{change.reviewNote ? ` · Review: ${change.reviewNote}` : ""}</small></div><span className={`adv-status is-${change.status.toLowerCase()}`}>{change.status}</span>{reviewButtons(record, change)}</div>)}
-        </td></tr>}</React.Fragment>)}
+        </div></Modal>}</React.Fragment>)}
       </tbody></table></div>}
       <footer className="adv-pagination"><span>{data.total ? `${(page - 1) * 50 + 1}–${Math.min(page * 50, data.total)} of ${data.total}` : "0 records"}</span><div><button type="button" className="adv-button adv-outline" disabled={loading || page === 1} onClick={() => setPage(page - 1)}>← Previous</button><button type="button" className="adv-button adv-outline" disabled={loading || page * 50 >= data.total} onClick={() => setPage(page + 1)}>Next →</button></div></footer>
     </section>
@@ -211,6 +211,7 @@ export default function AdvancePage() {
                 <label><span>Deduction amount (₹) *</span><input type="number" inputMode="decimal" name="amount" value={form.amount} min="0" max={modal.record.balance} step="0.01" onChange={update} required /></label></div>
               <label><span>Note (optional)</span><textarea name="note" value={form.note} maxLength={500} onChange={update} /></label><p className="adv-help">This change applies only to the selected month after superadmin approval. Enter 0 to pause that month’s recovery.</p>
             </> : <>
+              <div className="adv-confirm-question"><strong>Are you sure you want to {modal.decision === "APPROVED" ? "approve" : "reject"} this {modal.change ? "deduction change" : "advance"}?</strong><span>{modal.record.employeeName} · {modal.record.employeeCode}</span></div>
               <p>{modal.change ? `Month ${modal.change.payrollMonth}: ${currency(modal.change.amount)}` : `Total advance: ${currency(modal.record.totalAmount)} · Monthly: ${currency(modal.record.monthlyDeduction)}`}</p>
               <label><span>Review note (optional)</span><textarea name="reviewNote" value={form.reviewNote} maxLength={500} onChange={update} /></label>
             </>}

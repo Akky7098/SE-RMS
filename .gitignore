@@ -2,6 +2,12 @@
 # SE-RMS ROOT
 # ==========================================================
 
+# Private local database backups (never commit employee records)
+/.local-backups/
+/BACKEND/data/plc-history/
+/BACKEND/data/plc-outbox/
+/BACKEND/data/plc-collector.lock/
+
 # Dependencies
 node_modules/
 **/node_modules/
@@ -63,3 +69,6 @@ Desktop.ini
 *.7z
 *.tar
 *.tar.gz
+
+# Factory collector credentials
+BACKEND/.env.collector

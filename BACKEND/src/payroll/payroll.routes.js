@@ -231,6 +231,8 @@ router.get(
 
 router.patch(
   "/employee-payroll/:employeePayrollId/review",
+  requirePermission('EMPLOYEE', 'UPDATE'),
+  workflow.guard,
   controller
     .reviewEmployeePayroll
 );

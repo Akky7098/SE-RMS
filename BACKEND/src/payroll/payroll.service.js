@@ -1,3 +1,4 @@
+const { normalizeDays, applyDays } = require('./payroll.days');
 const { applyFullMonth } = require('./payroll.full-month');
 const advanceService = require('./advance.service');
 const { applyWorkflow, normalizeWorkflow } = require('./payroll.workflow');
@@ -148,7 +149,11 @@ const activeEmployeeQuery =
     periodStart,
     periodEnd
   ) => ({
-    companyCode,
+    // Sandeep payroll consolidates employees across all company codes.
+    ...(["SANDEEP_ENTERPRISES", "SANDEEP_EDGETECH"].includes(companyCode)
+      ? {}
+      : { companyCode }),
+    archived: { $ne: true },
 
     joiningDate: {
       $lte:
@@ -179,8 +184,7 @@ const activeEmployeeQuery =
         status: {
           $in: [
             "ACTIVE",
-            "NOTICE_PERIOD",
-            "EXITED",
+
           ],
         },
       },
@@ -1067,6 +1071,7 @@ const createSalaryStructure =
           payload.currency ||
           "INR",
 
+        actualMonthlySalary: payload.actualMonthlySalary ?? latest?.actualMonthlySalary,
         monthlyGross:
           payload.monthlyGross,
 
@@ -1446,7 +1451,14 @@ const buildAttendanceSnapshot =
         .lean();
 
     const holidays = await require('../attendance/holiday.service').activeBetween(period.periodStart, period.periodEnd);
-    const creditedRecords = creditRecords(records.map(record => ({ ...record, employeeId: employee._id })), [employee], period.periodStart, period.periodEnd, null, holidays);
+    // Calendar credits alone must not create salary for a wholly absent month.
+    const hasPayableAttendance = records.some(record =>
+      record.presenceStatus === 'PRESENT' || record.presenceStatus === 'HALF_DAY' ||
+      (record.presenceStatus === 'ON_LEAVE' && policy.attendanceRules?.approvedLeavePaid !== false)
+    );
+    const creditedRecords = hasPayableAttendance
+      ? creditRecords(records.map(record => ({ ...record, employeeId: employee._id })), [employee], period.periodStart, period.periodEnd, null, holidays)
+      : records.filter(record => !['WEEK_OFF', 'HOLIDAY'].includes(record.presenceStatus));
     const sundayPresentDays = creditedRecords.filter(record => record.sundayCredit || record.holidayCredit).length;
     const snapshot = {
       calendarDays:
@@ -1824,6 +1836,102 @@ const calculateEmployeeMoney =
       });
     }
 
+    // Actual salary is independent of the saved department component schedule.
+   // =========================================================
+// ACTUAL MONTHLY SALARY CALCULATION
+// =========================================================
+
+// Actual monthly salary is independent of the
+// Basic, HRA, Conveyance and Others component schedule.
+//
+// Preserve the original salary components in salarySnapshot.
+//
+// Actual salary calculation:
+// Actual Monthly Salary / Calendar Days * Payable Days
+
+if (salary.actualMonthlySalary != null) {
+  const actualMonthlySalary = Number(
+    salary.actualMonthlySalary
+  );
+
+  const calendarDays = Number(
+    attendance.calendarDays
+  );
+
+  const payableDays = Number(
+    attendance.payableDays
+  );
+
+  // Validate actual salary.
+
+  if (
+    salary.actualMonthlySalary === '' ||
+    typeof salary.actualMonthlySalary === 'boolean' ||
+    !Number.isFinite(actualMonthlySalary) ||
+    actualMonthlySalary < 0
+  ) {
+    throw createError(
+      'Invalid actual monthly salary.',
+      409
+    );
+  }
+
+  // Validate calendar days.
+
+  if (
+    !Number.isInteger(calendarDays) ||
+    calendarDays < 28 ||
+    calendarDays > 31
+  ) {
+    throw createError(
+      'Invalid payroll calendar days.',
+      409
+    );
+  }
+
+  // Validate payroll payable days.
+
+  if (
+    attendance.payableDays == null ||
+    attendance.payableDays === '' ||
+    typeof attendance.payableDays === 'boolean' ||
+    !Number.isFinite(payableDays) ||
+    payableDays < 0 ||
+    payableDays > calendarDays
+  ) {
+    throw createError(
+      'Invalid payroll payable days.',
+      409
+    );
+  }
+
+  // Always use actual calendar days when
+  // actual monthly salary is configured.
+
+  divisor = calendarDays;
+
+  const actualPayableSalary = Math.round(
+    (actualMonthlySalary / calendarDays) *
+    payableDays
+  );
+
+  // Replace calculated earnings only.
+  // Original salary structure remains unchanged.
+
+  earnings.splice(0, earnings.length, {
+    code: 'ACTUAL_SALARY',
+
+    name: 'Actual salary',
+
+    amount: actualPayableSalary,
+
+    taxable: true,
+
+    proratable: true,
+
+    systemGenerated: true,
+  });
+}
     const regularEarnings =
       sum(
         earnings.map(
@@ -2076,8 +2184,7 @@ const calculateEmployeeMoney =
           Math.max(
             0,
             Number(
-              salary.monthlyGross ||
-              0
+              salary.actualMonthlySalary ?? salary.monthlyGross ?? 0
             ) -
               regularEarnings
           )
@@ -2489,6 +2596,8 @@ const generatePayroll =
 
     await EmployeePayroll
       .deleteMany({
+        // Preserve explicitly imported Management-only month snapshots.
+        'managementReconciliation.managementOnly': { $ne: true },
         payrollRunId:
           run._id,
 
@@ -2528,12 +2637,35 @@ const generatePayroll =
        * Every employee requires one
        * BASE policy.
        */
-      if (
-        !basePolicy
-      ) {
-        exceptionCount +=
-          1;
-
+      const saveSetupException = async (code, message) => {
+        // Keep eligible employees visible without inventing a salary or paying stale values.
+        const previous = await EmployeePayroll.findOne({ payrollRunId: run._id, employeeId: employee._id }).select('locked monthlyWorkflow').lean();
+        if (previous?.locked) throw createError(`${employee.employeeCode}: locked payroll cannot be replaced.`, 409);
+        await EmployeePayroll.findOneAndUpdate(
+          { payrollRunId: run._id, employeeId: employee._id },
+          { $set: {
+            payrollMonth: run.payrollMonth,
+            salaryStructureId: null,
+            employeeSnapshot: {
+              employeeCode: employee.employeeCode, employeeName: employee.fullName,
+              companyCode: employee.companyCode, departmentId: employee.department || null,
+              designation: employee.designation, workLocation: employee.workLocation,
+              joiningDate: employee.joiningDate, exitDate: employee.exitDate,
+            },
+            salarySnapshot: { monthlyGross: 0, earnings: [], statutory: {} },
+            attendanceSnapshot: {},
+            money: { earnings: [], deductions: [], grossEarnings: 0, totalDeductions: 0, netPay: 0, netPaid: 0 },
+            monthlyWorkflow: previous?.monthlyWorkflow || {},
+            appliedPolicies: [], advanceAllocations: [], adjustmentIds: [],
+            exceptions: [{ code, message, severity: 'BLOCKER' }],
+            status: 'EXCEPTION', reviewed: false, locked: false,
+          } },
+          { upsert: true, returnDocument: 'after', runValidators: true }
+        );
+        exceptionCount += 1;
+      };
+      if (!basePolicy) {
+        await saveSetupException('MISSING_BASE_POLICY', 'Payroll policy setup missing. Configure a base policy and regenerate.');
         continue;
       }
 
@@ -2548,12 +2680,8 @@ const generatePayroll =
           period.effectiveDate
         );
 
-      if (
-        !salary
-      ) {
-        exceptionCount +=
-          1;
-
+      if (!salary) {
+        await saveSetupException('MISSING_SALARY_STRUCTURE', 'Salary setup missing. Enter the approved salary and regenerate; this is not a calculated zero salary.');
         continue;
       }
 
@@ -2628,18 +2756,25 @@ const generatePayroll =
        *
        * Policy decides payroll rules.
        */
-      const previousPayroll = await EmployeePayroll.findOne({ payrollRunId: run._id, employeeId: employee._id }).select('monthlyWorkflow').lean();
+      const previousPayroll = await EmployeePayroll.findOne({ payrollRunId: run._id, employeeId: employee._id }).select('monthlyWorkflow payrollDaysOverride').lean();
+      const originalAttendanceSnapshot = JSON.parse(JSON.stringify(attendance));
+      applyDays(attendance, previousPayroll?.payrollDaysOverride);
       const advanceSchedule = await advanceService.plan(employee._id, run.payrollMonth, run._id);
       const monthlyWorkflow = advanceService.workflowFor(
         previousPayroll?.monthlyWorkflow || { paymentMode: salary.paymentMode || 'BANK' }, advanceSchedule
       );
-      const moneyResult = applyWorkflow(
+      let moneyResult;
+      try {
+        moneyResult = applyWorkflow(
         calculateEmployeeMoney({
           salary,
           attendance,
           adjustments,
           divisor,
         }), monthlyWorkflow, adjustments);
+      } catch (error) {
+        throw createError(`${employee.employeeCode}: ${error.message}`, 409);
+      }
 
       const exceptions =
         buildExceptions({
@@ -2757,6 +2892,7 @@ const generatePayroll =
                 advanceAllocations: advanceSchedule.allocations,
                 monthlyWorkflow,
                 salarySnapshot: {
+                  actualMonthlySalary: salary.actualMonthlySalary,
                   monthlyGross:
                     salary
                       .monthlyGross,
@@ -2786,6 +2922,7 @@ const generatePayroll =
                       .overtime,
                 },
 
+                originalAttendanceSnapshot,
                 attendanceSnapshot:
                   attendance,
 
@@ -2985,6 +3122,7 @@ const updateEmployeePayrollReview =
     approvedOvertimeMinutes,
     remarks,
     monthlyWorkflow,
+    payrollDays,
     actorUserId,
   }) => {
     const payroll =
@@ -3048,12 +3186,24 @@ const updateEmployeePayrollReview =
         )
         .lean();
 
-    const policy =
-      await PayrollPolicy
-        .findById(
-          run.policyId
-        )
-        .lean();
+    if (!run || run.locked || !['DRAFT', 'GENERATED', 'UNDER_REVIEW'].includes(run.status)) {
+      throw createError('This payroll run cannot be edited.', 409);
+    }
+    if (payrollDays !== undefined) {
+      let normalized;
+      try { normalized = normalizeDays(payrollDays, getMonthRange(payroll.payrollMonth).calendarDays); }
+      catch (error) { throw createError(error.message, 400); }
+      if (!payroll.originalAttendanceSnapshot) payroll.originalAttendanceSnapshot = payroll.attendanceSnapshot.toObject();
+      const correction = { ...normalized, updatedBy: actorUserId, updatedAt: new Date() };
+      payroll.payrollDaysHistory.push({ previous: payroll.payrollDaysOverride || null, ...correction });
+      payroll.payrollDaysOverride = correction;
+      payroll.attendanceSnapshot.calendarDays = getMonthRange(payroll.payrollMonth).calendarDays;
+      applyDays(payroll.attendanceSnapshot, correction);
+    }
+    const policyId = payroll.appliedPolicies?.find(item => item.policyType === 'BASE')?.policyId || run.policyId;
+    const policy = policyId ? await PayrollPolicy.findById(policyId).lean() : null;
+    if (!policy) throw createError('Payroll base policy is missing. Regenerate payroll first.', 409);
+    if (!payroll.salaryStructureId) throw createError('Salary setup is missing. Configure salary and regenerate first.', 409);
 
     const period =
       getMonthRange(
@@ -3489,6 +3639,12 @@ const getPayrollRegister =
     const query = {
       payrollRunId,
     };
+    // Editable registers follow the current employee master. Finalized history is immutable.
+    const registerRun = await PayrollRun.findById(payrollRunId).select('status locked').lean();
+    if (registerRun && !registerRun.locked && registerRun.status !== 'FINALIZED') {
+      const activeIds = await Employee.find({ status: 'ACTIVE', archived: { $ne: true } }).select('_id').lean();
+      query.employeeId = { $in: activeIds.map(employee => employee._id) };
+    }
 
     if (departmentId) {
       if (!validObjectId(departmentId)) throw createError("Select a valid department.");
@@ -3673,6 +3829,7 @@ const getEmployeeByUser =
 ========================================================= */
 
 module.exports = {
+  calculateEmployeeMoney,
   buildAttendanceSnapshot,
   createPayrollPolicy,
   updatePayrollPolicy,

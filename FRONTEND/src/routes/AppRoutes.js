@@ -46,7 +46,6 @@ import EmployeeOnboardingPage from "../pages/People/Onboarding/EmployeeOnboardin
    LeavePage or ShiftPage here.
 ========================================================= */
 
-import TimesheetPage from "../pages/Timesheet/TimesheetPage";
 
 /* =========================================================
    ROUTE GUARD
@@ -390,7 +389,7 @@ const AppRoutes = () => {
         path="/timesheet"
         element={
           <ProtectedRoute>
-            <TimesheetPage />
+            <Navigate to="/dashboard?app=people&page=attendance" replace />
           </ProtectedRoute>
         }
       />

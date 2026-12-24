@@ -1259,6 +1259,7 @@ export function PersonalAttendanceCalendar({
       present: 0,
       absent: 0,
       leave: 0,
+      half: 0,
     };
 
     calendarCells.forEach(
@@ -1271,6 +1272,7 @@ export function PersonalAttendanceCalendar({
         }
 
         if (cell.key > today) return;
+        if (cell.status === "HALF_DAY") { result.half += 1; result.present += 0.5; return; }
         if (isPresentCredit(cell.record, cell.key, today)) {
           result.present += 1;
           return;
@@ -1348,6 +1350,7 @@ export function PersonalAttendanceCalendar({
           </div>
 
 
+          <div className="se-att-calendar-summary-item" style={{ background: '#fef9c3', borderColor: '#facc15', color: '#713f12' }}><strong>{busy || calendarError ? "—" : monthSummary.half}</strong><span>Half days</span></div>
           <div className="se-att-calendar-summary-item se-att-calendar-summary-item--absent">
             <strong>
               {busy || calendarError ? "—" : monthSummary.absent}
@@ -4615,7 +4618,7 @@ const download =
 
         {view === 'SETTINGS' && <AttendanceHolidaySettings onBack={() => setView('HISTORY')} />}
         {view === "HISTORY" ? (
-          <AttendanceHistoryWeb Calendar={PersonalAttendanceCalendar} refreshing={refreshing} employeeName={user?.fullName || user?.name || ""} />
+          <AttendanceHistoryWeb Calendar={PersonalAttendanceCalendar} refreshing={refreshing} employeeName={user?.fullName || user?.name || ""} onRegularize={access.canRegularizeSelf ? setRegularizationRecord : null} />
         ) : null}
 
         {/* =================================================

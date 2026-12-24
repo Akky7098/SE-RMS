@@ -1082,6 +1082,7 @@ export const canRoleSeeDashboardItem =
     item,
     role
   ) => {
+    if (item?.code === "TIMESHEET") return false;
     const normalizedRole =
       normalizeDashboardRole(
         role

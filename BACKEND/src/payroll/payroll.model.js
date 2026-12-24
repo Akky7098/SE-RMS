@@ -494,6 +494,8 @@ policySnapshot: {
         uppercase: true,
       },
 
+      actualMonthlySalary: { type: Number, min: 0 },
+
       monthlyGross: {
         type: Number,
         required: true,
@@ -1157,7 +1159,8 @@ const employeePayrollSchema =
       salaryStructureId: {
         type: Schema.Types.ObjectId,
         ref: "EmployeeSalaryStructure",
-        required: true,
+        default: null,
+        required: function () { return this.get("status") !== "EXCEPTION"; },
       },
 
       /*
@@ -1215,6 +1218,7 @@ appliedPolicies: {
       },
 
       salarySnapshot: {
+        actualMonthlySalary: { type: Number, min: 0 },
         monthlyGross: {
           type: Number,
           required: true,
@@ -1250,6 +1254,13 @@ appliedPolicies: {
           default: {},
         },
       },
+
+      // Isolated, audited month-specific Management export corrections.
+      // Never used as attendance punches, statutory inputs or payment instructions.
+      managementReconciliation: { type: Schema.Types.Mixed, default: null },
+      payrollDaysOverride: { type: Schema.Types.Mixed, default: null },
+      payrollDaysHistory: { type: [Schema.Types.Mixed], default: [] },
+      originalAttendanceSnapshot: { type: Schema.Types.Mixed, default: null },
 
       attendanceSnapshot: {
         type: attendanceSnapshotSchema,

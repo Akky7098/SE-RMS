@@ -128,14 +128,32 @@ export const dayStatus = (record, date, today) => {
   if (!record) return "No record";
   if (record.holidayCredit && (record.synthetic || record.noAttendanceRecord)) return 'Holiday';
   if (record.synthetic || record.noAttendanceRecord) return "Not marked";
-  if (checkInOf(record) && !checkOutOf(record)) return date === today ? "Checked in" : "Missing checkout";
+  // A confirmed half-day/leave/non-working status takes precedence over a
+  // missing checkout exception; do not recolour it as a full-day punch error.
+  const explicit = { HALF_DAY: "Half day", ON_LEAVE: "On leave", ABSENT: "Absent", WEEK_OFF: "Week off", HOLIDAY: "Holiday" }[record.presenceStatus];
+  if (explicit) return explicit;
+  if (checkInOf(record) && !checkOutOf(record)) return date === today ? "Checked in" : "Half day";
+  if (checkInOf(record) && checkOutOf(record)) {
+    const minutes = record.totalWorkingMinutes ?? ((Date.parse(checkOutOf(record)) - Date.parse(checkInOf(record))) / 60000);
+    if (Number.isFinite(Number(minutes)) && Number(minutes) < 450) return "Half day";
+  }
   return ({ PRESENT: "Present", ABSENT: "Absent", ON_LEAVE: "On leave", HALF_DAY: "Half day", WEEK_OFF: "Week off", HOLIDAY: "Holiday", NOT_MARKED: "Not marked" })[record.presenceStatus] || "No record";
+};
+// One visual status for calendar cells, totals and the day popup. Accounting
+// Sunday/holiday credits must never conceal a recorded half-day or absence.
+export const calendarStatus = (record, date, today, personal = false) => {
+  const status = dayStatus(record, date, today);
+  if (!["No record", "Not marked", "Upcoming"].includes(status)) return status;
+  if (new Date(`${date}T00:00:00Z`).getUTCDay() === 0) return "Week off";
+  return personal && date <= today ? "No attendance" : status;
 };
 // Paid attendance status is separate from calendar colours and physical punches.
 export const presenceLabel = (record, date, today) =>
-  isPresentCredit(record, date, today) ? "Present" : dayStatus(record, date, today);
+  ["HALF_DAY", "ABSENT", "ON_LEAVE", "WEEK_OFF", "HOLIDAY"].includes(record?.presenceStatus) && !record?.synthetic && !record?.noAttendanceRecord
+    ? dayStatus(record, date, today)
+    : isPresentCredit(record, date, today) ? "Present" : dayStatus(record, date, today);
 export const countsAsPresent = (record, date, today) =>
-  isPresentCredit(record, date, today) || Boolean(record && (record.accountingPresenceStatus === "PRESENT" || record.presenceStatus === "PRESENT" || checkInOf(record)));
+  record?.presenceStatus !== "HALF_DAY" && (isPresentCredit(record, date, today) || Boolean(record && (record.accountingPresenceStatus === "PRESENT" || record.presenceStatus === "PRESENT" || checkInOf(record))));
 export const toneOf = status => /Present|Checked in/.test(status) ? "good" : /Absent|Missing/.test(status) ? "bad" : /leave|Half|Late/.test(status) ? "warn" : "neutral";
 // Keep unknown days neutral: missing records do not prove absence or a week off.
 export const calendarTone = status => ({
