@@ -1198,7 +1198,7 @@ const resolveApprover =
           ?.reportsTo
       );
 
-    if (!reportsToId) {
+    if (!reportsToId || reportsToId === normalizeId(employee?._id)) {
       return null;
     }
 

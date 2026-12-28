@@ -663,34 +663,24 @@ const refreshAccessToken =
       );
     }
 
-    const newRefreshToken =
-      signRefreshToken(
-        user._id,
-        session._id
-      );
-
-    session.tokenHash =
-      hashToken(
-        newRefreshToken
-      );
-
-    session.lastUsedAt =
-      new Date();
-
-    session.userAgent =
-      req.get(
-        "user-agent"
-      ) ||
-      session.userAgent;
-
-    session.ipAddress =
-      req.ip ||
-      session.ipAddress;
-
-    session.expiresAt =
-      getSessionExpiry();
-
-    await session.save();
+    // A stable, expiry-bounded session token avoids rotation races across tabs.
+    // JWT expiry, token hash validation and server-side revocation still apply.
+    const refreshedSession = await Session.findOneAndUpdate(
+      {
+        _id: session._id,
+        user: user._id,
+        tokenHash: hashToken(refreshToken),
+        revokedAt: null,
+        expiresAt: { $gt: new Date() },
+      },
+      { $set: {
+        lastUsedAt: new Date(),
+        userAgent: req.get("user-agent") || session.userAgent,
+        ipAddress: req.ip || session.ipAddress,
+      } },
+      { new: true }
+    );
+    if (!refreshedSession) throw new ApiError(401, "Session has expired");
 
     const accessToken =
       signAccessToken(
@@ -701,8 +691,7 @@ const refreshAccessToken =
       user,
       accessToken,
 
-      refreshToken:
-        newRefreshToken,
+      refreshToken,
     };
   };
 

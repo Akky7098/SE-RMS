@@ -58,6 +58,8 @@ const requireAuthenticatedUser =
 router.use(
   requireAuthenticatedUser
 );
+router.get("/regularization/review-access", attendanceController.getReviewAccess);
+router.post("/wfh", attendanceController.requestWfh);
 router.use('/holidays', require('./holiday.route'));
 
 /* =========================================================

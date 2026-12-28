@@ -18,7 +18,7 @@ function creditRecords(records, employees, from, to, cutoff = todayIST(), holida
     (['PRESENT', 'HALF_DAY'].includes(row.presenceStatus) || row.firstInAt || row.firstIn?.time)
   ).map(row => `${employeeKey(row.employeeId)}:${keyOf(row.businessDate).slice(0, 7)}`));
   const annotate = record => {
-    const date = keyOf(record.businessDate), sunday = isSunday(date), holiday = holidayMap.get(date);
+    const date = keyOf(record.businessDate), sunday = isSunday(date) || record.presenceStatus === 'WEEK_OFF', holiday = holidayMap.get(date) || (record.presenceStatus === 'HOLIDAY' ? { name: record.holidayName } : null);
     if ((!sunday && !holiday) || (cutoff && date > cutoff)) return record;
     if (!eligible.has(`${employeeKey(record.employeeId)}:${date.slice(0, 7)}`))
       return { ...record, sundayCredit: false, holidayCredit: false, accountingPresenceStatus: record.presenceStatus === 'ON_LEAVE' ? 'ON_LEAVE' : 'NOT_MARKED' };
@@ -28,6 +28,11 @@ function creditRecords(records, employees, from, to, cutoff = todayIST(), holida
     const start = record.firstInAt || record.firstIn?.time;
     const end = record.lastOutAt || record.lastOut?.time;
     const minutes = record.totalWorkingMinutes ?? (start && end ? (Date.parse(end) - Date.parse(start)) / 60000 : null);
+    const paidDay = annotate(record);
+    if (paidDay.sundayCredit || paidDay.holidayCredit) {
+      return { ...paidDay, presenceStatus: paidDay.holidayCredit ? 'HOLIDAY' : 'WEEK_OFF',
+        nonWorkingDayWorkedMinutes: start && end && Number.isFinite(Number(minutes)) ? Math.max(0, Number(minutes)) : 0 };
+    }
     const completed = keyOf(record.businessDate) < cutoff;
     if (start && !['ABSENT', 'ON_LEAVE', 'WEEK_OFF', 'HOLIDAY'].includes(record.presenceStatus) &&
         ((!end && completed) || (end && Number.isFinite(Number(minutes)) && Number(minutes) < 450))) {

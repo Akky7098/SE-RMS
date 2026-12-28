@@ -55,7 +55,7 @@ async function loadReport(options){
    if(result.biometric?.truncated)throw fail('Biometric data exceeds the export limit. Choose a shorter range.');
    const items=result.items||[];
    for(const row of [...items,...(result.biometric?.items||result.biometric?.unmapped||[])]){const k=`${key(row)}:${dateOf(row)}`,old=records.get(k);if(!old||(!row.synthetic&&!row.noAttendanceRecord))records.set(k,row);}
-   if(items.filter(row=>!row.synthetic&&!row.noAttendanceRecord).length<500)return;
+   if(result.pagination?.hasMore===false||(result.pagination?.hasMore===undefined&&items.filter(row=>!row.synthetic&&!row.noAttendanceRecord&&!String(row._id||'').startsWith('CREDIT:')).length<500))return;
   }
   throw fail('Attendance range is too large. Choose a shorter range.');
  };

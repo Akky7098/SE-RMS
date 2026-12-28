@@ -4280,6 +4280,8 @@ return {
     // Virtual Sunday/holiday and absent rows must not truncate that page count.
     total: from === to ? workforceTotal : total,
     returned: workforceTotal,
+    storedReturned: items.length,
+    hasMore: safePage * safeLimit < total,
     pages: Math.max(1, Math.ceil(total / safeLimit)),
   },
 };
@@ -4606,6 +4608,59 @@ const getMonthlySummary =
    REQUEST REGULARIZATION
 ========================================================= */
 
+// Reporting hierarchy is shared with leave approvals.
+const requireAttendanceManager = async employee => {
+  const manager = employee.reportsTo && await Employee.findOne({
+    _id: employee.reportsTo, status: 'ACTIVE'
+  }).select('_id').lean();
+  if (!manager || String(manager._id) === String(employee._id))
+    throw createError('Assign an active reporting manager before submitting this request.', 400);
+  return manager;
+};
+const attendanceReviewScope = async reviewerUserId => {
+  const { User } = require('../user/user.model');
+  const user = await User.findById(reviewerUserId).select('systemRole').lean();
+  if (user?.systemRole === 'SUPER_ADMIN') return {};
+  const manager = await getEmployeeByUser(reviewerUserId);
+  const reports = manager ? await Employee.find({ reportsTo: manager._id }).select('_id').lean() : [];
+  return { employeeId: { $in: reports.map(row => row._id) }, requestedBy: { $ne: reviewerUserId } };
+};
+const assertAttendanceReviewer = async (request, reviewerUserId) => {
+  const scope = await attendanceReviewScope(reviewerUserId);
+  if (scope.employeeId && (!scope.employeeId.$in.some(id => String(id) === String(request.employeeId)) || String(request.requestedBy) === String(reviewerUserId)))
+    throw createError('Only the assigned reporting manager or superadmin can review this request.', 403);
+};
+const notifyAttendanceManager = async (employee, request) => {
+  try {
+    if (!employee.reportsTo) return;
+    const manager = await Employee.findById(employee.reportsTo).select('user').lean();
+    const { User } = require('../user/user.model');
+    const user = manager && await User.findOne(manager.user ? { _id: manager.user } : { employee: manager._id }).select('whatsappNumber').lean();
+    if (!user?.whatsappNumber) return;
+    const url = `${(process.env.FRONTEND_URL || 'https://nuvanata.io').split(',')[0].trim().replace(/\/$/, '')}/dashboard?app=people&page=attendance`;
+    await require('../baileys/baileysClient').sendTextToPhone(user.whatsappNumber,
+      `${employee.fullName} (${employee.employeeCode}) requested ${request.type === 'WFH' ? 'work from home' : 'attendance correction'} for ${request.businessDate}.\n${request.reason}\nReview in Attendance → Regularization: ${url}`);
+  } catch (error) { console.warn('[Attendance] Manager notification failed:', error.message); }
+};
+const requestWfh = async ({ actorUserId, businessDate, reason }) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(businessDate || '') || !Number.isFinite(Date.parse(businessDate)) || new Date(businessDate).toISOString().slice(0,10) !== businessDate)
+    throw createError('A valid WFH date is required.');
+  if (!String(reason || '').trim() || String(reason).length > 2000) throw createError('Enter a reason (up to 2000 characters).');
+  const employee = await getEmployeeByUser(actorUserId);
+  if (!employee || !['ACTIVE', 'NOTICE_PERIOD'].includes(employee.status)) throw createError('Active employee profile required.', 403);
+  await requireAttendanceManager(employee);
+  let attendance = await Attendance.findOne({ employeeId: employee._id, businessDate });
+  if (attendance && (attendance.firstIn?.time || attendance.firstInAt || attendance.wfh?.approved || ['ON_LEAVE','HOLIDAY','WEEK_OFF'].includes(attendance.presenceStatus)))
+    throw createError('This date already has attendance or leave. Use attendance correction instead.', 409);
+  if (!attendance) {
+    // An empty base is not a punch or a present day; approval supplies the WFH credit.
+    attendance = await Attendance.findOneAndUpdate({ employeeId: employee._id, businessDate }, { $setOnInsert: {
+      ...buildEmployeeSnapshot(employee), businessDate, attendanceDate: new Date(`${businessDate}T00:00:00Z`), presenceStatus: 'ABSENT'
+    } }, { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true });
+  }
+  return requestRegularization({ actorUserId, attendanceId: attendance._id, type: 'WFH', requested: { workMode: 'WFH' }, reason });
+};
+
 const requestRegularization =
   async ({
     actorUserId,
@@ -4628,6 +4683,8 @@ const requestRegularization =
         403
       );
     }
+
+    await requireAttendanceManager(employee);
 
     if (
       !validObjectId(
@@ -4656,6 +4713,12 @@ const requestRegularization =
         "Attendance record not found.",
         404
       );
+    }
+
+    if (String(type || '').trim().toUpperCase() === 'WFH') {
+      if (!employee.reportsTo) throw createError('Assign a reporting manager before requesting WFH.');
+      if (attendance.firstIn?.time || attendance.firstInAt || attendance.wfh?.approved || ['ON_LEAVE', 'HOLIDAY', 'WEEK_OFF'].includes(attendance.presenceStatus))
+        throw createError('This date already has attendance or leave. Use attendance correction instead.', 409);
     }
 
     const existing =
@@ -4790,6 +4853,7 @@ const requestRegularization =
 
     await attendance.save();
 
+    void notifyAttendanceManager(employee, regularization);
     return regularization;
   };
 
@@ -5122,6 +5186,8 @@ const approveRegularization =
       );
     }
 
+    await assertAttendanceReviewer(request, reviewerUserId);
+
     const attendance =
       await Attendance
         .findById(
@@ -5135,6 +5201,20 @@ const approveRegularization =
         "Attendance record not found.",
         404
       );
+    }
+
+    if (request.type === 'WFH') {
+      const reviewedAt = new Date();
+      attendance.workMode = 'WFH';
+      attendance.presenceStatus = 'PRESENT';
+      attendance.missingCheckOut = false;
+      attendance.wfh = { ...(attendance.wfh?.toObject?.() || {}), requested: true, approved: true, referenceId: request._id };
+      attendance.wasRegularized = true;
+      attendance.regularization = { requested: true, requestId: request._id, status: 'APPROVED', approvedBy: reviewerUserId, approvedAt: reviewedAt };
+      await attendance.save();
+      request.status = 'APPROVED'; request.reviewedBy = reviewerUserId; request.reviewedAt = reviewedAt; request.reviewRemarks = remarks;
+      await request.save();
+      return { regularization: request, attendance };
     }
 
     /* =====================================================
@@ -5546,6 +5626,8 @@ const rejectRegularization =
       );
     }
 
+    await assertAttendanceReviewer(request, reviewerUserId);
+
     request.status =
       "REJECTED";
 
@@ -5590,9 +5672,9 @@ const getRegularizations =
     employeeId = null,
     status = null,
     limit = 100,
+    reviewerUserId = null,
   } = {}) => {
-    const query =
-      {};
+    const query = reviewerUserId ? await attendanceReviewScope(reviewerUserId) : {};
 
     if (
       employeeId
@@ -5612,7 +5694,7 @@ const getRegularizations =
           .toUpperCase();
     }
 
-    return AttendanceRegularization
+    const items = await AttendanceRegularization
       .find(
         query
       )
@@ -5633,6 +5715,9 @@ const getRegularizations =
         )
       )
       .lean();
+    const employees = await Employee.find({ _id: { $in: items.map(item => item.employeeId) } }).select('fullName employeeCode').lean();
+    const names = new Map(employees.map(employee => [String(employee._id), employee]));
+    return items.map(item => ({ ...item, employeeName: names.get(String(item.employeeId))?.fullName || '', employeeCode: names.get(String(item.employeeId))?.employeeCode || '' }));
   };
 
 /* =========================================================
@@ -7464,3 +7549,7 @@ module.exports = {
 
   getEmployeeLocationHistory,
 };
+
+module.exports.requestWfh = requestWfh;
+
+module.exports.canReviewAttendance = async userId => { const scope = await attendanceReviewScope(userId); return !scope.employeeId || scope.employeeId.$in.length > 0; };

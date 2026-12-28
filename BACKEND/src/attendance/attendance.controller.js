@@ -1224,27 +1224,10 @@ exports.getPendingRegularizations =
     res
   ) => {
     try {
-      if (
-        !canApproveRegularization(
-          req
-        )
-      ) {
-        return res
-          .status(
-            403
-          )
-          .json({
-            success:
-              false,
-
-            message:
-              "You are not authorized to approve attendance regularization.",
-          });
-      }
 
       const items =
         await attendanceService
-          .getRegularizations({
+          .getRegularizations({ reviewerUserId: getUserId(req),
             status:
               "PENDING",
           });
@@ -1275,23 +1258,6 @@ exports.approveRegularization =
     res
   ) => {
     try {
-      if (
-        !canApproveRegularization(
-          req
-        )
-      ) {
-        return res
-          .status(
-            403
-          )
-          .json({
-            success:
-              false,
-
-            message:
-              "Attendance approval permission is required.",
-          });
-      }
 
       const result =
         await attendanceService
@@ -1336,23 +1302,6 @@ exports.rejectRegularization =
     res
   ) => {
     try {
-      if (
-        !canApproveRegularization(
-          req
-        )
-      ) {
-        return res
-          .status(
-            403
-          )
-          .json({
-            success:
-              false,
-
-            message:
-              "Attendance approval permission is required.",
-          });
-      }
 
       const result =
         await attendanceService
@@ -1454,3 +1403,9 @@ exports.processPending =
       );
     }
   };
+exports.requestWfh = async (req, res) => {
+  try { const item = await attendanceService.requestWfh({ actorUserId: getUserId(req), businessDate: req.body.businessDate, reason: req.body.reason }); return res.status(201).json({ success: true, item }); }
+  catch (error) { return sendError(res, error); }
+};
+
+exports.getReviewAccess = async (req, res, next) => { try { res.json({ success: true, canReview: await attendanceService.canReviewAttendance(getUserId(req)) }); } catch (error) { next(error); } };
