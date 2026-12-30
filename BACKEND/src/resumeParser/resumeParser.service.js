@@ -1,5 +1,6 @@
-const fs =
-  require("fs");
+const {
+  extractResumeText,
+} = require("./resumeTextExtractor.service");
 
 const mongoose =
   require("mongoose");
@@ -543,44 +544,21 @@ const getLines = (
    PDF TEXT
 ========================================================= */
 
+/* =========================================================
+   PDF TEXT + SCANNED PDF OCR
+========================================================= */
+
 const extractPdfText =
   async (
     filePath
   ) => {
-    const buffer =
-      await fs.promises
-        .readFile(
-          filePath
-        );
-
-    const pdfModule =
-      require(
-        "pdf-parse"
-      );
-
-    const parser =
-      typeof pdfModule ===
-      "function"
-        ? pdfModule
-        : pdfModule?.default;
-
-    if (
-      typeof parser !==
-      "function"
-    ) {
-      throw new Error(
-        "Installed pdf-parse version is not compatible"
-      );
-    }
-
-    const result =
-      await parser(
-        buffer
+    const text =
+      await extractResumeText(
+        filePath
       );
 
     return cleanText(
-      result?.text ||
-        ""
+      text || ""
     );
   };
 
@@ -2738,7 +2716,7 @@ const parseLocalResume =
           "LOCAL_PDF_PARSER",
 
         version:
-          "3.0",
+          "3.1",
       },
     };
   };
