@@ -323,6 +323,8 @@ const checkIn =
               req.params
                 .interviewId,
 
+            body: req.body || {},
+
             user:
               req.user,
           });

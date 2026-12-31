@@ -23,6 +23,23 @@ const {
     "../middleware/auth.middleware"
   );
 
+const ApiError = require("../utils/ApiError");
+const { canManageInterview } = require("./interview.service");
+
+// Match the existing Recruitment route's management roles and
+// respect explicit RECRUITMENT create access for HR members.
+const requireInterviewSchedulingAccess = async (req, res, next) => {
+  try {
+    if (await canManageInterview(req.user)) {
+      return next();
+    }
+
+    return next(new ApiError(403, "You do not have permission to schedule interviews"));
+  } catch (error) {
+    return next(error);
+  }
+};
+
 /* =========================================================
    AUTH
 ========================================================= */
@@ -37,6 +54,8 @@ router.use(
 
 router.get(
   "/meta",
+
+  requireInterviewSchedulingAccess,
 
   interviewController
     .getMeta
@@ -59,6 +78,8 @@ router.get(
 
 router.post(
   "/candidate/:candidateId",
+
+  requireInterviewSchedulingAccess,
 
   interviewController
     .schedule

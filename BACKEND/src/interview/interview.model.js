@@ -429,6 +429,14 @@ checkInWelcomeEmail: {
           true,
       },
 
+      // True only when an authorized user confirms attendance
+      // for a prior-day interview. checkedInAt remains the actual
+      // timestamp of the recorded action.
+      retrospectiveCheckIn: {
+        type: Boolean,
+        default: false,
+      },
+
       checkedInAt: {
         type:
           Date,
